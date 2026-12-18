@@ -13,10 +13,44 @@ _THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.DOTALL)
 _CODE_BLOCK_RE = re.compile(r"```(?:python|py)?\s*\n(.*?)```", re.DOTALL | re.IGNORECASE)
 _JSON_BLOCK_RE = re.compile(r"```(?:json)?\s*\n(.*?)```", re.DOTALL | re.IGNORECASE)
 _NUM_RE = re.compile(r"-?\d+(?:,\d{3})*(?:\.\d+)?")
+_HARMONY_FINAL_RE = re.compile(
+    r"<\|channel\|>final(?:(?!<\|(?:start|message|end|call|return)\|>).)*?<\|message\|>(.*?)(?=<\|end\|>|<\|return\|>|<\|call\|>|$)",
+    re.DOTALL,
+)
+_HARMONY_TOOL_RE = re.compile(
+    r"(?:to=([a-zA-Z_][a-zA-Z0-9_.-]*)\s*(?:<\|channel\|>commentary)?|<\|channel\|>commentary\s+to=([a-zA-Z_][a-zA-Z0-9_.-]*))"
+    r"(?:(?!<\|(?:start|message|end|call|return)\|>).)*?<\|message\|>\s*(.*?)(?=<\|call\|>|<\|end\|>|<\|return\|>|$)",
+    re.DOTALL,
+)
+_HARMONY_ANALYSIS_RE = re.compile(
+    r"<\|channel\|>analysis(?:(?!<\|(?:start|message|end|call|return)\|>).)*?<\|message\|>(.*?)(?=<\|end\|>|<\|start\|>|$)",
+    re.DOTALL,
+)
+
+
+def parse_harmony_raw(text: str) -> tuple[str, str, list[dict[str, Any]]]:
+    """Extract (final_content, reasoning, tool_calls) from raw Harmony text if Harmony markers exist."""
+    if not text or "<|message|>" not in text:
+        return text or "", "", []
+
+    reasoning_parts = [m.group(1).strip() for m in _HARMONY_ANALYSIS_RE.finditer(text) if m.group(1).strip()]
+    final_parts = [m.group(1).strip() for m in _HARMONY_FINAL_RE.finditer(text) if m.group(1).strip()]
+
+    tool_calls: list[dict[str, Any]] = []
+    for m in _HARMONY_TOOL_RE.finditer(text):
+        fname = (m.group(1) or m.group(2) or "").strip()
+        raw_args = m.group(3).strip()
+        if fname:
+            tool_calls.append({"type": "function", "function": {"name": fname, "arguments": raw_args}})
+
+    return "\n".join(final_parts).strip(), "\n".join(reasoning_parts).strip(), tool_calls
 
 
 def strip_thinking(text: str) -> str:
-    """Remove inline <think>...</think> tags if the server did not split reasoning_content."""
+    """Remove inline <think>...</think> or raw Harmony analysis channels to get final text."""
+    if text and "<|message|>" in text:
+        final_text, _, _ = parse_harmony_raw(text)
+        return final_text
     return _THINK_BLOCK_RE.sub("", text or "").strip()
 
 
@@ -155,6 +189,11 @@ def _extract_tool_call_from_response(
     api_tool_calls: list[dict[str, Any]] | None,
 ) -> tuple[str | None, dict[str, Any] | None, bool]:
     """Return (tool_name, arguments_dict, json_valid)."""
+    if not api_tool_calls and content and "<|message|>" in content:
+        _, _, parsed_tcs = parse_harmony_raw(content)
+        if parsed_tcs:
+            api_tool_calls = parsed_tcs
+
     if api_tool_calls:
         first = api_tool_calls[0]
         fn = first.get("function") if isinstance(first.get("function"), dict) else first

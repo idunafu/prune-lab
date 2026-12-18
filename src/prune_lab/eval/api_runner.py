@@ -15,6 +15,7 @@ from tqdm import tqdm
 from prune_lab.config.eval_config import ApiEvalConfig, EvalTaskConfig
 from prune_lab.eval.report import build_api_eval_markdown
 from prune_lab.eval.scorers import (
+    parse_harmony_raw,
     score_creative_multilingual,
     score_humaneval,
     score_math_number,
@@ -35,6 +36,7 @@ def _request_chat_completion(
     api_key: str | None = None,
     tools: list[dict[str, Any]] | None = None,
     reasoning_effort: str | None = None,
+    skip_special_tokens: bool | None = None,
     retries: int = 2,
 ) -> dict[str, Any]:
     url = api_base.rstrip("/") + "/chat/completions"
@@ -49,6 +51,9 @@ def _request_chat_completion(
         payload["tool_choice"] = "auto"
     if reasoning_effort:
         payload["reasoning_effort"] = reasoning_effort
+        payload["chat_template_kwargs"] = {"reasoning_effort": reasoning_effort}
+    if skip_special_tokens is not None:
+        payload["skip_special_tokens"] = skip_special_tokens
 
     headers = {"Content-Type": "application/json"}
     if api_key:
@@ -68,10 +73,22 @@ def _request_chat_completion(
                 body = json.loads(resp.read().decode("utf-8"))
             elapsed = time.perf_counter() - t0
             msg = body["choices"][0]["message"]
+            raw_content = msg.get("content") or ""
+            reasoning = msg.get("reasoning_content") or msg.get("reasoning") or ""
+            tool_calls = msg.get("tool_calls")
+            if raw_content and "<|message|>" in raw_content:
+                h_final, h_reason, h_tcs = parse_harmony_raw(raw_content)
+                content = h_final
+                if not reasoning and h_reason:
+                    reasoning = h_reason
+                if not tool_calls and h_tcs:
+                    tool_calls = h_tcs
+            else:
+                content = raw_content
             return {
-                "content": msg.get("content") or "",
-                "reasoning": msg.get("reasoning_content") or msg.get("reasoning") or "",
-                "tool_calls": msg.get("tool_calls"),
+                "content": content,
+                "reasoning": reasoning,
+                "tool_calls": tool_calls,
                 "finish_reason": body["choices"][0].get("finish_reason"),
                 "usage": body.get("usage", {}),
                 "latency_s": round(elapsed, 3),
@@ -174,6 +191,7 @@ def run_api_eval(
                 api_key=config.api_key,
                 tools=it.tools,
                 reasoning_effort=config.reasoning_effort,
+                skip_special_tokens=config.skip_special_tokens,
             )
             sc = _score_item(it, resp, code_exec_timeout=config.code_exec_timeout)
             return {

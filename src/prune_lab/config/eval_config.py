@@ -32,6 +32,7 @@ class ApiEvalConfig(BaseModel):
     timeout_seconds: float = Field(default=180.0, gt=0.0)
     temperature: float = Field(default=0.0, ge=0.0)
     reasoning_effort: str | None = None
+    skip_special_tokens: bool | None = None
     code_exec_timeout: float = Field(default=3.0, gt=0.0)
     output_dir: str = "runs/eval_api"
     tasks: list[EvalTaskConfig] = Field(
