@@ -9,7 +9,7 @@ execution:
   mode: sequential            # sequential (2-pass) | cached (1-pass stats -> offline solve)
   dtype: bfloat16
   device: cuda
-  batch_size: 4
+  batch_size: 8               # RTX 5090 (32GB): ~4.1GB peak VRAM, ~390k tok/s per layer
   activation_store: auto      # auto | ram | memmap
   memmap_dir: null
   expert_chunk_size: null

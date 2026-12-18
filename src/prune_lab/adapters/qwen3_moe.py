@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import copy
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import torch
 import torch.nn.functional as F
@@ -19,7 +19,9 @@ from transformers.models.qwen3_moe.modeling_qwen3_moe import (
 )
 
 from prune_lab.adapters.base import LayerForwardOutput, ModelAdapter, PruningPlan
-from prune_lab.engine.safetensors_io import SafetensorsReader
+
+if TYPE_CHECKING:
+    from prune_lab.engine.safetensors_io import SafetensorsReader
 
 
 class Qwen3MoeAdapter(ModelAdapter):

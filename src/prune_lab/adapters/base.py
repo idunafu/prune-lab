@@ -6,12 +6,13 @@ import json
 from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import torch
 from torch import nn
 
-from prune_lab.engine.safetensors_io import SafetensorsReader
+if TYPE_CHECKING:
+    from prune_lab.engine.safetensors_io import SafetensorsReader
 
 
 @dataclass

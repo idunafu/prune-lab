@@ -1,5 +1,5 @@
 # 4M-token calibration dataset blend for llm-jp/llm-jp-4.1-32b-a3b-thinking
-# Uses streaming=True so huge HF datasets are sampled without full downloads.
+# All sources verified ungated and streaming-compatible on Hugging Face Hub.
 # Edit freely — prune-lab does not lock or hash-restrict config files.
 
 model_id: llm-jp/llm-jp-4.1-32b-a3b-thinking
@@ -13,14 +13,25 @@ preview_samples_per_source: 2
 
 sources:
   # --- 1. Agentic / Tool Use (~1.10M tokens, 27.5%) ---
-  - name: llmjp41_sft_tool_ja
+  - name: llmjp41_agentic_ja
     repo_id: llm-jp/llm-jp-4.1-thinking-sft-data
-    split: train
+    subset: nemotron_agentic_mix_v0.1.1_ja
+    split: reasoning_medium
     streaming: true
     format: chat
     category: agent_tool
     language: ja
-    target_tokens: 300000
+    target_tokens: 350000
+
+  - name: llmjp41_agentic_en
+    repo_id: llm-jp/llm-jp-4.1-thinking-sft-data
+    subset: nemotron_agentic_mix_v0.1.1
+    split: reasoning_medium
+    streaming: true
+    format: chat
+    category: agent_tool
+    language: en
+    target_tokens: 150000
 
   - name: datapilot_fc_ja
     repo_id: DataPilot/Function-Calling-Japanese-Dataset
@@ -29,27 +40,48 @@ sources:
     format: chat
     category: agent_tool
     language: ja
-    target_tokens: 150000
+    target_tokens: 100000
 
-  - name: nemotron_agentic_en
+  - name: nemotron_agentic_v4_en
     repo_id: nvidia/Nemotron-SFT-Agentic-v4
-    split: train
+    split: tool_calling
     streaming: true
     format: chat
     category: agent_tool
     language: en
-    target_tokens: 350000
+    target_tokens: 250000
 
-  - name: nemotron_swe_en
+  - name: open_swe_openhands_en
     repo_id: nvidia/Open-SWE-Traces
-    split: train
+    subset: v2.0
+    split: openhands
     streaming: true
     format: chat
     category: agent_tool
     language: en
-    target_tokens: 300000
+    target_tokens: 250000
 
   # --- 2. Coding (~1.00M tokens, 25.0%) ---
+  - name: llmjp41_coding_jpen
+    repo_id: llm-jp/llm-jp-4.1-thinking-sft-data
+    subset: synthetic_jp_en_coding
+    split: reasoning_medium
+    streaming: true
+    format: chat
+    category: coding
+    language: ja
+    target_tokens: 350000
+
+  - name: llmjp41_logical_coding_high
+    repo_id: llm-jp/llm-jp-4.1-thinking-sft-data
+    subset: logical_math_coding_wizard8x22b
+    split: reasoning_high
+    streaming: true
+    format: chat
+    category: coding
+    language: ja
+    target_tokens: 150000
+
   - name: python_code_ja
     repo_id: ronantakizawa/python-code-instructions-japanese
     split: train
@@ -57,17 +89,7 @@ sources:
     format: chat
     category: coding
     language: ja
-    target_tokens: 250000
-
-  - name: nemotron_code_en
-    repo_id: nvidia/Nemotron-Post-Training-Dataset-v2
-    subset: code
-    split: train
-    streaming: true
-    format: chat
-    category: coding
-    language: en
-    target_tokens: 450000
+    target_tokens: 100000
 
   - name: dolci_python_en
     repo_id: allenai/Dolci-Think-SFT-Python
@@ -76,7 +98,7 @@ sources:
     format: chat
     category: coding
     language: en
-    target_tokens: 300000
+    target_tokens: 400000
 
   # --- 3. Creative Writing (~1.00M tokens, 25.0%) ---
   - name: aratako_cw_glm45_ja
@@ -116,54 +138,35 @@ sources:
     target_tokens: 250000
 
   # --- 4. General Knowledge / Reasoning / Multilingual Base (~0.90M tokens, 22.5%) ---
-  - name: llmjp41_sft_general
+  - name: llmjp41_magpie_ja_low
     repo_id: llm-jp/llm-jp-4.1-thinking-sft-data
-    split: train
+    subset: llmjp_magpie_sft_v1.0
+    split: reasoning_low
     streaming: true
     format: chat
     category: general_reasoning
     language: ja
-    target_tokens: 250000
+    target_tokens: 150000
 
-  - name: nemotron_chat_en
-    repo_id: nvidia/Nemotron-Post-Training-Dataset-v2
-    subset: chat
-    split: train
+  - name: llmjp41_nemotron_chat_v3
+    repo_id: llm-jp/llm-jp-4.1-thinking-sft-data
+    subset: nemotron_post_v3_chat
+    split: reasoning_medium
     streaming: true
     format: chat
     category: general_reasoning
     language: en
-    target_tokens: 150000
+    target_tokens: 120000
 
-  - name: nemotron_multilingual_de
-    repo_id: nvidia/Nemotron-Post-Training-Dataset-v2
-    subset: multilingual_de
-    split: train
+  - name: llmjp41_nemotron_stem_v2
+    repo_id: llm-jp/llm-jp-4.1-thinking-sft-data
+    subset: nemotron_post_v2_stem
+    split: reasoning_medium
     streaming: true
     format: chat
-    category: multilingual_base
-    language: de
-    target_tokens: 80000
-
-  - name: nemotron_multilingual_fr
-    repo_id: nvidia/Nemotron-Post-Training-Dataset-v2
-    subset: multilingual_fr
-    split: train
-    streaming: true
-    format: chat
-    category: multilingual_base
-    language: fr
-    target_tokens: 80000
-
-  - name: nemotron_multilingual_es
-    repo_id: nvidia/Nemotron-Post-Training-Dataset-v2
-    subset: multilingual_es
-    split: train
-    streaming: true
-    format: chat
-    category: multilingual_base
-    language: es
-    target_tokens: 80000
+    category: general_reasoning
+    language: en
+    target_tokens: 130000
 
   - name: finewiki_zh
     repo_id: HuggingFaceFW/finewiki
@@ -183,6 +186,36 @@ sources:
     format: raw_text
     category: multilingual_base
     language: ko
+    target_tokens: 80000
+
+  - name: finewiki_de
+    repo_id: HuggingFaceFW/finewiki
+    subset: de
+    split: train
+    streaming: true
+    format: raw_text
+    category: multilingual_base
+    language: de
+    target_tokens: 80000
+
+  - name: finewiki_fr
+    repo_id: HuggingFaceFW/finewiki
+    subset: fr
+    split: train
+    streaming: true
+    format: raw_text
+    category: multilingual_base
+    language: fr
+    target_tokens: 80000
+
+  - name: finewiki_es
+    repo_id: HuggingFaceFW/finewiki
+    subset: es
+    split: train
+    streaming: true
+    format: raw_text
+    category: multilingual_base
+    language: es
     target_tokens: 80000
 
   - name: finewiki_ru
