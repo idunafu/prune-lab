@@ -300,6 +300,12 @@ uv run prune-lab inspect runs/exp01 [--format table|markdown|json]
 # 6. 検証（ゼロ枝刈り一致テスト・多面的生成スモークテスト）
 uv run prune-lab verify --orig <orig_model_path> --pruned <pruned_model_path> \
   [--zero-prune-check] [--smoke-prompts configs/smoke_prompts.yaml]
+
+# 7. 軽量ベンチマーク評価（Tier 1: PPL/KL、Tier 2: llama-server/vLLM API、結果比較）
+uv run prune-lab eval --mode teacher-cache --orig <orig_model_path> --eval-data data/eval_heldout_llmjp41_80k.parquet --teacher-cache runs/eval_teacher_80k.npz
+uv run prune-lab eval --mode ppl --pruned <pruned_model_path> --eval-data data/eval_heldout_llmjp41_80k.parquet --teacher-cache runs/eval_teacher_80k.npz -o runs/eval_ppl
+uv run prune-lab eval --mode api --config configs/eval_llmjp41_light.yaml --api-base http://localhost:8080/v1 -o runs/eval_api
+uv run prune-lab eval --mode compare --base runs/eval_api_orig/eval_results.json --candidate runs/eval_api/eval_results.json
 ```
 
 ### 6.3 設定 YAML スキーマ例

@@ -1,0 +1,109 @@
+# Held-out ~80k-token evaluation dataset for Tier 1 streaming PPL & KL Divergence.
+# Uses seed=9999 (disjoint shuffle from calibration seed=42).
+
+model_id: llm-jp/llm-jp-4.1-32b-a3b-thinking
+output_path: data/eval_heldout_llmjp41_80k.parquet
+seed: 9999
+max_seq_len: 2048
+min_seq_len: 32
+count_basis: total_tokens
+default_reasoning_effort: medium
+preview_samples_per_source: 1
+
+sources:
+  - name: heldout_agentic_ja
+    repo_id: llm-jp/llm-jp-4.1-thinking-sft-data
+    subset: nemotron_agentic_mix_v0.1.1_ja
+    split: reasoning_medium
+    streaming: true
+    format: chat
+    category: agent_tool
+    language: ja
+    target_tokens: 15000
+
+  - name: heldout_agentic_en
+    repo_id: nvidia/Nemotron-SFT-Agentic-v4
+    split: tool_calling
+    streaming: true
+    format: chat
+    category: agent_tool
+    language: en
+    target_tokens: 10000
+
+  - name: heldout_coding_ja
+    repo_id: llm-jp/llm-jp-4.1-thinking-sft-data
+    subset: synthetic_jp_en_coding
+    split: reasoning_medium
+    streaming: true
+    format: chat
+    category: coding
+    language: ja
+    target_tokens: 10000
+
+  - name: heldout_coding_en
+    repo_id: allenai/Dolci-Think-SFT-Python
+    split: train
+    streaming: true
+    format: chat
+    category: coding
+    language: en
+    target_tokens: 10000
+
+  - name: heldout_creative_ja
+    repo_id: Aratako/Japanese-Creative-Writing-GLM4.5
+    split: train
+    streaming: true
+    format: chat
+    category: creative
+    language: ja
+    target_tokens: 15000
+
+  - name: heldout_wiki_zh
+    repo_id: HuggingFaceFW/finewiki
+    subset: zh
+    split: train
+    streaming: true
+    format: raw_text
+    category: multilingual_base
+    language: zh
+    target_tokens: 4000
+
+  - name: heldout_wiki_ko
+    repo_id: HuggingFaceFW/finewiki
+    subset: ko
+    split: train
+    streaming: true
+    format: raw_text
+    category: multilingual_base
+    language: ko
+    target_tokens: 4000
+
+  - name: heldout_wiki_de
+    repo_id: HuggingFaceFW/finewiki
+    subset: de
+    split: train
+    streaming: true
+    format: raw_text
+    category: multilingual_base
+    language: de
+    target_tokens: 4000
+
+  - name: heldout_wiki_fr
+    repo_id: HuggingFaceFW/finewiki
+    subset: fr
+    split: train
+    streaming: true
+    format: raw_text
+    category: multilingual_base
+    language: fr
+    target_tokens: 4000
+
+  - name: heldout_wiki_ru
+    repo_id: HuggingFaceFW/finewiki
+    subset: ru
+    split: train
+    streaming: true
+    format: raw_text
+    category: multilingual_base
+    language: ru
+    target_tokens: 4000

@@ -32,6 +32,13 @@ uv run prune-lab run --config configs/prune_llmjp41.yaml --mode cached --plan pl
 # 3. 結果確認・省VRAMゼロ枝刈り検証
 uv run prune-lab inspect runs/llmjp41_hope_25pct
 uv run prune-lab verify --orig <orig_model> --pruned runs/llmjp41_hope_25pct/model --zero-prune-check
+
+# 4. 軽量ベンチマーク評価（Tier 1: PPL/KL、Tier 2: llama-server / vLLM API）
+uv run prune-lab prepare-data --config configs/data_llmjp41_eval_heldout.yaml
+uv run prune-lab eval --mode teacher-cache --orig <orig_model> --eval-data data/eval_heldout_llmjp41_80k.parquet --teacher-cache runs/eval_teacher_80k.npz
+uv run prune-lab eval --mode ppl --pruned runs/llmjp41_hope_25pct/model --eval-data data/eval_heldout_llmjp41_80k.parquet --teacher-cache runs/eval_teacher_80k.npz -o runs/eval_ppl_25pct
+uv run prune-lab eval --mode api --config configs/eval_llmjp41_light.yaml --api-base http://localhost:8080/v1 -o runs/eval_api_25pct
+uv run prune-lab eval --mode compare --base runs/eval_api_orig/eval_results.json --candidate runs/eval_api_25pct/eval_results.json
 ```
 
 ## テスト

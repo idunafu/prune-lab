@@ -11,9 +11,13 @@ from rich.console import Console
 from rich.table import Table
 
 from prune_lab.config.data_config import DataPrepConfig
+from prune_lab.config.eval_config import ApiEvalConfig
 from prune_lab.config.prune_config import PruneRunConfig, PruningConfig, SuperExpertsConfig
 from prune_lab.data.dataset import CalibrationDataset, prepare_calibration_dataset
 from prune_lab.engine.runner import run_calibrate, run_pruning, run_solve
+from prune_lab.eval.api_runner import run_api_eval
+from prune_lab.eval.ppl_kl import build_teacher_cache, evaluate_ppl_kl
+from prune_lab.eval.report import build_comparison_markdown, build_ppl_kl_markdown
 from prune_lab.export.report import build_report_markdown, summarize_run_dir
 from prune_lab.verify.smoke_eval import run_smoke_eval
 from prune_lab.verify.zero_prune import verify_zero_prune_equivalence
@@ -300,3 +304,105 @@ def verify_cmd(
             warn = " [red](UTF-8 replacement char detected!)[/red]" if item["has_replacement_char"] else ""
             console.rule(f"{item['id']} ({item['category']}){warn}")
             console.print(item["output"])
+
+
+@app.command("eval")
+def eval_cmd(
+    mode: Literal["ppl", "teacher-cache", "api", "compare"] = typer.Option(
+        "ppl",
+        "--mode",
+        "-m",
+        help="Evaluation mode: ppl (Tier 1 streaming), teacher-cache, api (Tier 2 server), or compare.",
+    ),
+    config: Path | None = typer.Option(None, "--config", "-c", help="YAML config for API eval mode."),
+    orig: str | None = typer.Option(None, "--orig", help="Original model path/ID (for ppl / teacher-cache)."),
+    pruned: str | None = typer.Option(None, "--pruned", help="Pruned model path/ID (for ppl mode)."),
+    eval_data: Path | None = typer.Option(None, "--eval-data", help="Held-out Parquet dataset for Tier 1 PPL/KL."),
+    teacher_cache: Path | None = typer.Option(None, "--teacher-cache", help="Reusable teacher Top-K .npz cache."),
+    top_k: int = typer.Option(64, "--top-k", help="Top-K logprobs cached for KL approximation."),
+    masked_only: bool = typer.Option(False, "--masked-only", help="Compute PPL/KL only on assistant_mask==1 tokens."),
+    batch_size: int = typer.Option(8, "--batch-size", help="Batch size for Tier 1 streaming eval."),
+    device: str = typer.Option("cuda", "--device"),
+    dtype: str = typer.Option("bfloat16", "--dtype"),
+    api_base: str | None = typer.Option(None, "--api-base", help="OpenAI-compatible API URL (llama-server / vLLM)."),
+    model: str | None = typer.Option(None, "--model", help="Served model name for API eval."),
+    concurrency: int | None = typer.Option(None, "--concurrency", help="Concurrent requests for API eval."),
+    output_dir: Path | None = typer.Option(None, "--output-dir", "-o", help="Output directory for eval results."),
+    base_json: Path | None = typer.Option(None, "--base", help="Baseline eval_results.json (for compare mode)."),
+    candidate_json: Path | None = typer.Option(None, "--candidate", help="Candidate eval_results.json (for compare mode)."),
+) -> None:
+    """Run lightweight Tier 1 (PPL/KL) or Tier 2 (API) benchmarks, or compare two eval runs."""
+    if mode == "compare":
+        if not base_json or not candidate_json:
+            raise typer.BadParameter("--base and --candidate are required for --mode compare")
+        md = build_comparison_markdown(base_json, candidate_json)
+        console.print(md)
+        return
+
+    if mode == "teacher-cache":
+        if not orig or not eval_data or not teacher_cache:
+            raise typer.BadParameter("--orig, --eval-data, and --teacher-cache are required for --mode teacher-cache")
+        out = build_teacher_cache(
+            orig_model_id=orig,
+            eval_data_path=eval_data,
+            cache_path=teacher_cache,
+            top_k=top_k,
+            batch_size=batch_size,
+            device_str=device,
+            dtype_str=dtype,
+        )
+        console.print(f"[green]Teacher cache saved[/green]: {out}")
+        return
+
+    if mode == "ppl":
+        if not pruned or not eval_data:
+            raise typer.BadParameter("--pruned and --eval-data are required for --mode ppl")
+        out_dir = output_dir or Path("runs/eval_ppl")
+        out_dir.mkdir(parents=True, exist_ok=True)
+        res = evaluate_ppl_kl(
+            pruned_model_id=pruned,
+            eval_data_path=eval_data,
+            orig_model_id=orig,
+            teacher_cache_path=teacher_cache,
+            output_json_path=out_dir / "eval_results.json",
+            top_k=top_k,
+            batch_size=batch_size,
+            device_str=device,
+            dtype_str=dtype,
+            masked_only=masked_only,
+        )
+        md = build_ppl_kl_markdown(res)
+        (out_dir / "eval_report.md").write_text(md, encoding="utf-8")
+        console.print(md)
+        console.print(f"[green]Saved[/green] {out_dir / 'eval_results.json'} & eval_report.md")
+        return
+
+    if mode == "api":
+        cfg = ApiEvalConfig.from_yaml(config) if config else ApiEvalConfig()
+        if api_base is not None:
+            cfg.api_base = api_base
+        if model is not None:
+            cfg.model = model
+        if concurrency is not None:
+            cfg.concurrency = concurrency
+        if output_dir is not None:
+            cfg.output_dir = str(output_dir)
+
+        res = run_api_eval(cfg)
+        table = Table(title=f"Tier 2 API Eval: {res['model']} (Macro Avg: {res['macro_average'] * 100:.2f}%)")
+        table.add_column("Task")
+        table.add_column("Count", justify="right")
+        table.add_column("Score", justify="right")
+        table.add_column("Empty Final", justify="right")
+        table.add_column("Mean Latency", justify="right")
+        for tname, stats in res["tasks"].items():
+            table.add_row(
+                tname,
+                str(stats["count"]),
+                f"{stats['score'] * 100:.2f}%",
+                f"{stats['empty_final_rate'] * 100:.1f}%",
+                f"{stats['mean_latency_s']:.2f}s",
+            )
+        console.print(table)
+        console.print(f"[green]Saved[/green] {Path(cfg.output_dir) / 'eval_report.md'}")
+        return

@@ -88,9 +88,13 @@ def _is_native_harmony_messages(raw_messages: list[Any]) -> bool:
         if "channel" in item or "recipient" in item:
             return True
         c = item.get("content")
-        if isinstance(c, list) and c and isinstance(c[0], dict):
-            if "model_identity" in c[0] or "instructions" in c[0]:
-                return True
+        if (
+            isinstance(c, list)
+            and c
+            and isinstance(c[0], dict)
+            and ("model_identity" in c[0] or "instructions" in c[0])
+        ):
+            return True
     return False
 
 

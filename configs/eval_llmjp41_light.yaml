@@ -1,0 +1,50 @@
+# Lightweight Tier 2 API benchmark suite (~158 prompts, ~3-5 min at concurrency=4)
+# Works identically with llama-server and vLLM OpenAI-compatible endpoints.
+# Edit freely — prune-lab does not lock config files.
+
+api_base: http://localhost:8080/v1
+model: llm-jp-4.1-32b-a3b-thinking
+api_key: null
+concurrency: 4
+timeout_seconds: 180.0
+temperature: 0.0
+reasoning_effort: medium
+code_exec_timeout: 3.0
+output_dir: runs/eval_api_light
+
+tasks:
+  - name: jcommonsenseqa
+    enabled: true
+    limit: 30
+    seed: 42
+    max_tokens: 512
+
+  - name: mmmlu_ja
+    enabled: true
+    limit: 40
+    seed: 42
+    max_tokens: 512
+
+  - name: mgsm_ja
+    enabled: true
+    limit: 30
+    seed: 42
+    max_tokens: 1024
+
+  - name: humaneval
+    enabled: true
+    limit: 30
+    seed: 42
+    max_tokens: 1024
+
+  - name: tool_call_light
+    enabled: true
+    limit: 16
+    seed: 42
+    max_tokens: 768
+
+  - name: creative_multilingual_light
+    enabled: true
+    limit: 12
+    seed: 42
+    max_tokens: 768

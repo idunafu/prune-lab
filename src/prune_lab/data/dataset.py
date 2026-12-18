@@ -69,7 +69,7 @@ def prepare_calibration_dataset(
         ):
             try:
                 input_ids, assistant_mask = render_record(tokenizer, rec, max_seq_len=config.max_seq_len)
-            except Exception:
+            except Exception:  # noqa: BLE001
                 skipped_errors += 1
                 continue
             seq_len = len(input_ids)
