@@ -1,0 +1,41 @@
+# HOPE pruning configuration for llm-jp/llm-jp-4.1-32b-a3b-thinking (qwen3_moe)
+# Standard HF output (uniform + physical_slice) works directly with llama.cpp and vLLM.
+
+model_id: llm-jp/llm-jp-4.1-32b-a3b-thinking
+calibration_data: data/calib_llmjp41_4m.parquet
+output_dir: runs/llmjp41_hope_25pct
+
+execution:
+  mode: sequential            # sequential (2-pass) | cached (1-pass stats -> offline solve)
+  dtype: bfloat16
+  device: cuda
+  batch_size: 4
+  activation_store: auto      # auto | ram | memmap
+  memmap_dir: null
+  expert_chunk_size: null
+  resume: false
+  keep_layer_cache: false
+  seed: 42
+
+pruning:
+  method: hope
+  target_prune_ratio: 0.25    # 128 experts -> 96 experts
+  schedule: uniform           # uniform (standard vLLM/llama.cpp) | trapezoid | custom
+  replacement_mode: physical_slice
+  qp_solver: pgd              # pgd | scipy | osqp
+  local_search_1swap: true
+  psd_projection: shift
+
+super_experts:
+  enabled: true
+  percentile: 99.5
+  max_ratio: 0.1
+  preprofile_tokens: 32768
+  max_per_layer: 4
+  manual_protect: {}
+
+export:
+  shard_size_gb: 4.5
+  copy_tokenizer: true
+  write_manifest: true
+  save_stats: true

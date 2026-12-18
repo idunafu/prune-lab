@@ -221,3 +221,13 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# prune-lab runtime artifacts & large model files
+data/
+runs/
+*.safetensors
+*.gguf
+*.imatrix
+*.mmap
+*.parquet
+.hf_cache/

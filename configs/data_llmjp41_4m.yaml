@@ -1,0 +1,196 @@
+# 4M-token calibration dataset blend for llm-jp/llm-jp-4.1-32b-a3b-thinking
+# Uses streaming=True so huge HF datasets are sampled without full downloads.
+# Edit freely — prune-lab does not lock or hash-restrict config files.
+
+model_id: llm-jp/llm-jp-4.1-32b-a3b-thinking
+output_path: data/calib_llmjp41_4m.parquet
+seed: 42
+max_seq_len: 4096
+min_seq_len: 32
+count_basis: total_tokens
+default_reasoning_effort: medium
+preview_samples_per_source: 2
+
+sources:
+  # --- 1. Agentic / Tool Use (~1.10M tokens, 27.5%) ---
+  - name: llmjp41_sft_tool_ja
+    repo_id: llm-jp/llm-jp-4.1-thinking-sft-data
+    split: train
+    streaming: true
+    format: chat
+    category: agent_tool
+    language: ja
+    target_tokens: 300000
+
+  - name: datapilot_fc_ja
+    repo_id: DataPilot/Function-Calling-Japanese-Dataset
+    split: train
+    streaming: true
+    format: chat
+    category: agent_tool
+    language: ja
+    target_tokens: 150000
+
+  - name: nemotron_agentic_en
+    repo_id: nvidia/Nemotron-SFT-Agentic-v4
+    split: train
+    streaming: true
+    format: chat
+    category: agent_tool
+    language: en
+    target_tokens: 350000
+
+  - name: nemotron_swe_en
+    repo_id: nvidia/Open-SWE-Traces
+    split: train
+    streaming: true
+    format: chat
+    category: agent_tool
+    language: en
+    target_tokens: 300000
+
+  # --- 2. Coding (~1.00M tokens, 25.0%) ---
+  - name: python_code_ja
+    repo_id: ronantakizawa/python-code-instructions-japanese
+    split: train
+    streaming: true
+    format: chat
+    category: coding
+    language: ja
+    target_tokens: 250000
+
+  - name: nemotron_code_en
+    repo_id: nvidia/Nemotron-Post-Training-Dataset-v2
+    subset: code
+    split: train
+    streaming: true
+    format: chat
+    category: coding
+    language: en
+    target_tokens: 450000
+
+  - name: dolci_python_en
+    repo_id: allenai/Dolci-Think-SFT-Python
+    split: train
+    streaming: true
+    format: chat
+    category: coding
+    language: en
+    target_tokens: 300000
+
+  # --- 3. Creative Writing (~1.00M tokens, 25.0%) ---
+  - name: aratako_cw_glm45_ja
+    repo_id: Aratako/Japanese-Creative-Writing-GLM4.5
+    split: train
+    streaming: true
+    format: chat
+    category: creative
+    language: ja
+    target_tokens: 300000
+
+  - name: aratako_cw_39k_ja
+    repo_id: Aratako/Japanese-Creative-Writing-39.6k
+    split: train
+    streaming: true
+    format: chat
+    category: creative
+    language: ja
+    target_tokens: 250000
+
+  - name: aratako_rp_sfw_ja
+    repo_id: Aratako/Synthetic-Japanese-Roleplay-SFW-DeepSeek-V3-0324-20k-formatted
+    split: train
+    streaming: true
+    format: chat
+    category: creative
+    language: ja
+    target_tokens: 200000
+
+  - name: creative_multiturn_en
+    repo_id: Dampfinchen/Creative_Writing_Multiturn
+    split: train
+    streaming: true
+    format: chat
+    category: creative
+    language: en
+    target_tokens: 250000
+
+  # --- 4. General Knowledge / Reasoning / Multilingual Base (~0.90M tokens, 22.5%) ---
+  - name: llmjp41_sft_general
+    repo_id: llm-jp/llm-jp-4.1-thinking-sft-data
+    split: train
+    streaming: true
+    format: chat
+    category: general_reasoning
+    language: ja
+    target_tokens: 250000
+
+  - name: nemotron_chat_en
+    repo_id: nvidia/Nemotron-Post-Training-Dataset-v2
+    subset: chat
+    split: train
+    streaming: true
+    format: chat
+    category: general_reasoning
+    language: en
+    target_tokens: 150000
+
+  - name: nemotron_multilingual_de
+    repo_id: nvidia/Nemotron-Post-Training-Dataset-v2
+    subset: multilingual_de
+    split: train
+    streaming: true
+    format: chat
+    category: multilingual_base
+    language: de
+    target_tokens: 80000
+
+  - name: nemotron_multilingual_fr
+    repo_id: nvidia/Nemotron-Post-Training-Dataset-v2
+    subset: multilingual_fr
+    split: train
+    streaming: true
+    format: chat
+    category: multilingual_base
+    language: fr
+    target_tokens: 80000
+
+  - name: nemotron_multilingual_es
+    repo_id: nvidia/Nemotron-Post-Training-Dataset-v2
+    subset: multilingual_es
+    split: train
+    streaming: true
+    format: chat
+    category: multilingual_base
+    language: es
+    target_tokens: 80000
+
+  - name: finewiki_zh
+    repo_id: HuggingFaceFW/finewiki
+    subset: zh
+    split: train
+    streaming: true
+    format: raw_text
+    category: multilingual_base
+    language: zh
+    target_tokens: 100000
+
+  - name: finewiki_ko
+    repo_id: HuggingFaceFW/finewiki
+    subset: ko
+    split: train
+    streaming: true
+    format: raw_text
+    category: multilingual_base
+    language: ko
+    target_tokens: 80000
+
+  - name: finewiki_ru
+    repo_id: HuggingFaceFW/finewiki
+    subset: ru
+    split: train
+    streaming: true
+    format: raw_text
+    category: multilingual_base
+    language: ru
+    target_tokens: 80000

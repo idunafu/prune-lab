@@ -1,0 +1,51 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "prune-lab"
+version = "0.1.0"
+description = "Single-GPU layer-by-layer MoE expert pruning pipeline with HOPE"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "torch>=2.7.0",
+    "transformers>=4.51.0",
+    "safetensors>=0.4.5",
+    "datasets>=3.0.0",
+    "huggingface-hub>=0.28.0",
+    "pyarrow>=18.0.0",
+    "numpy>=2.0.0",
+    "scipy>=1.14.0",
+    "pydantic>=2.10.0",
+    "pyyaml>=6.0.2",
+    "typer>=0.15.0",
+    "rich>=13.9.0",
+    "tqdm>=4.66.0",
+]
+
+[project.optional-dependencies]
+osqp = ["osqp>=0.6.7"]
+
+[project.scripts]
+prune-lab = "prune_lab.cli.main:app"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+    "ruff>=0.8.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/prune_lab"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+ignore = ["B008"]
