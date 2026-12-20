@@ -14,16 +14,16 @@ _CODE_BLOCK_RE = re.compile(r"```(?:python|py)?\s*\n(.*?)```", re.DOTALL | re.IG
 _JSON_BLOCK_RE = re.compile(r"```(?:json)?\s*\n(.*?)```", re.DOTALL | re.IGNORECASE)
 _NUM_RE = re.compile(r"-?\d+(?:,\d{3})*(?:\.\d+)?")
 _HARMONY_FINAL_RE = re.compile(
-    r"<\|channel\|>final(?:(?!<\|(?:start|message|end|call|return)\|>).)*?<\|message\|>(.*?)(?=<\|end\|>|<\|return\|>|<\|call\|>|$)",
+    r"<\|channel\|>\s*final(?:(?!<\|(?:start|message|end|call|return)\|>).)*?<\|message\|>(.*?)(?=<\|end\|>|<\|return\|>|<\|call\|>|$)",
     re.DOTALL,
 )
 _HARMONY_TOOL_RE = re.compile(
-    r"(?:to=([a-zA-Z_][a-zA-Z0-9_.-]*)\s*(?:<\|channel\|>commentary)?|<\|channel\|>commentary\s+to=([a-zA-Z_][a-zA-Z0-9_.-]*))"
+    r"(?:to=([a-zA-Z_][a-zA-Z0-9_.-]*)\s*(?:<\|channel\|>\s*commentary)?|<\|channel\|>\s*commentary\s+to=([a-zA-Z_][a-zA-Z0-9_.-]*))"
     r"(?:(?!<\|(?:start|message|end|call|return)\|>).)*?<\|message\|>\s*(.*?)(?=<\|call\|>|<\|end\|>|<\|return\|>|$)",
     re.DOTALL,
 )
 _HARMONY_ANALYSIS_RE = re.compile(
-    r"<\|channel\|>analysis(?:(?!<\|(?:start|message|end|call|return)\|>).)*?<\|message\|>(.*?)(?=<\|end\|>|<\|start\|>|$)",
+    r"<\|channel\|>\s*analysis(?:(?!<\|(?:start|message|end|call|return)\|>).)*?<\|message\|>(.*?)(?=<\|end\|>|<\|start\|>|$)",
     re.DOTALL,
 )
 

@@ -233,3 +233,4 @@ __marimo__/
 *.mmap
 *.parquet
 /.hf_cache/
+/external/
