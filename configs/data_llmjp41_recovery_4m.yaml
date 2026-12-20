@@ -1,0 +1,240 @@
+# 4M-token on-distribution recovery dataset for llm-jp/llm-jp-4.1-32b-a3b-thinking
+# Targets measured weak spots (Science 25%, Japanese Knowledge 25%, Math 20%, IF 10%, Code 10%, Agent/Chat 10%)
+# Across all three reasoning efforts: high 40% / medium 40% / low 20%.
+# Uses seed=101 (disjoint from seed=42 pruning calib and seed=9999 held-out eval).
+
+model_id: llm-jp/llm-jp-4.1-32b-a3b-thinking
+output_path: data/recovery_llmjp41_4m.parquet
+seed: 101
+max_seq_len: 2048
+min_seq_len: 32
+count_basis: total_tokens
+default_reasoning_effort: medium
+preview_samples_per_source: 1
+
+sources:
+  # --- 1. Science / STEM (1.00M tokens, 25%) ---
+  - name: sft_science_vendor_high
+    repo_id: llm-jp/llm-jp-4.1-thinking-sft-data
+    subset: nemotron3_sft_science_vendor
+    split: reasoning_high
+    streaming: true
+    format: chat
+    category: science
+    language: en
+    target_tokens: 350000
+
+  - name: sft_science_vendor_med
+    repo_id: llm-jp/llm-jp-4.1-thinking-sft-data
+    subset: nemotron3_sft_science_vendor
+    split: reasoning_medium
+    streaming: true
+    format: chat
+    category: science
+    language: en
+    target_tokens: 250000
+
+  - name: sft_stem_v2_high
+    repo_id: llm-jp/llm-jp-4.1-thinking-sft-data
+    subset: nemotron_post_v2_stem
+    split: reasoning_high
+    streaming: true
+    format: chat
+    category: science
+    language: en
+    target_tokens: 250000
+
+  - name: sft_stem_v2_low
+    repo_id: llm-jp/llm-jp-4.1-thinking-sft-data
+    subset: nemotron_post_v2_stem
+    split: reasoning_low
+    streaming: true
+    format: chat
+    category: science
+    language: en
+    target_tokens: 150000
+
+  # --- 2. Japanese Knowledge & QA (1.00M tokens, 25%) ---
+  - name: sft_wiki_ja_v03_med
+    repo_id: llm-jp/llm-jp-4.1-thinking-sft-data
+    subset: llmjp_extraction_wiki_ja_v0.3
+    split: reasoning_medium
+    streaming: true
+    format: chat
+    category: knowledge_ja
+    language: ja
+    target_tokens: 250000
+
+  - name: sft_wiki_ja_v03_low
+    repo_id: llm-jp/llm-jp-4.1-thinking-sft-data
+    subset: llmjp_extraction_wiki_ja_v0.3
+    split: reasoning_low
+    streaming: true
+    format: chat
+    category: knowledge_ja
+    language: ja
+    target_tokens: 150000
+
+  - name: sft_jaster_med
+    repo_id: llm-jp/llm-jp-4.1-thinking-sft-data
+    subset: jaster_v1.4.1
+    split: reasoning_medium
+    streaming: true
+    format: chat
+    category: knowledge_ja
+    language: ja
+    target_tokens: 200000
+
+  - name: sft_jaster_low
+    repo_id: llm-jp/llm-jp-4.1-thinking-sft-data
+    subset: jaster_v1.4.1
+    split: reasoning_low
+    streaming: true
+    format: chat
+    category: knowledge_ja
+    language: ja
+    target_tokens: 100000
+
+  - name: sft_magpie_ja_med
+    repo_id: llm-jp/llm-jp-4.1-thinking-sft-data
+    subset: llmjp_magpie_sft_v1.0
+    split: reasoning_medium
+    streaming: true
+    format: chat
+    category: knowledge_ja
+    language: ja
+    target_tokens: 200000
+
+  - name: sft_magpie_ja_low
+    repo_id: llm-jp/llm-jp-4.1-thinking-sft-data
+    subset: llmjp_magpie_sft_v1.0
+    split: reasoning_low
+    streaming: true
+    format: chat
+    category: knowledge_ja
+    language: ja
+    target_tokens: 100000
+
+  # --- 3. Math (0.80M tokens, 20%) ---
+  - name: sft_math_v3_high
+    repo_id: llm-jp/llm-jp-4.1-thinking-sft-data
+    subset: nemotron_post_v3_math
+    split: reasoning_high
+    streaming: true
+    format: chat
+    category: math
+    language: en
+    target_tokens: 350000
+
+  - name: sft_math_v3_med
+    repo_id: llm-jp/llm-jp-4.1-thinking-sft-data
+    subset: nemotron_post_v3_math
+    split: reasoning_medium
+    streaming: true
+    format: chat
+    category: math
+    language: en
+    target_tokens: 150000
+
+  - name: sft_math_ja_so_high
+    repo_id: llm-jp/llm-jp-4.1-thinking-sft-data
+    subset: nemotron3_sft_multilingual_v2_math_ja_stackoverflow
+    split: reasoning_high
+    streaming: true
+    format: chat
+    category: math
+    language: ja
+    target_tokens: 200000
+
+  - name: sft_math_ja_so_med
+    repo_id: llm-jp/llm-jp-4.1-thinking-sft-data
+    subset: nemotron3_sft_multilingual_v2_math_ja_stackoverflow
+    split: reasoning_medium
+    streaming: true
+    format: chat
+    category: math
+    language: ja
+    target_tokens: 100000
+
+  # --- 4. Instruction Following (0.40M tokens, 10%) ---
+  - name: sft_if_v3_high
+    repo_id: llm-jp/llm-jp-4.1-thinking-sft-data
+    subset: nemotron_post_v3_if
+    split: reasoning_high
+    streaming: true
+    format: chat
+    category: instruction_following
+    language: en
+    target_tokens: 200000
+
+  - name: sft_if_v3_med
+    repo_id: llm-jp/llm-jp-4.1-thinking-sft-data
+    subset: nemotron_post_v3_if
+    split: reasoning_medium
+    streaming: true
+    format: chat
+    category: instruction_following
+    language: en
+    target_tokens: 100000
+
+  - name: sft_if_v3_low
+    repo_id: llm-jp/llm-jp-4.1-thinking-sft-data
+    subset: nemotron_post_v3_if
+    split: reasoning_low
+    streaming: true
+    format: chat
+    category: instruction_following
+    language: en
+    target_tokens: 100000
+
+  # --- 5. Code (0.40M tokens, 10%) ---
+  - name: sft_coding_jpen_high
+    repo_id: llm-jp/llm-jp-4.1-thinking-sft-data
+    subset: synthetic_jp_en_coding
+    split: reasoning_high
+    streaming: true
+    format: chat
+    category: coding
+    language: ja
+    target_tokens: 150000
+
+  - name: sft_coding_jpen_med
+    repo_id: llm-jp/llm-jp-4.1-thinking-sft-data
+    subset: synthetic_jp_en_coding
+    split: reasoning_medium
+    streaming: true
+    format: chat
+    category: coding
+    language: ja
+    target_tokens: 150000
+
+  - name: sft_logical_coding_high
+    repo_id: llm-jp/llm-jp-4.1-thinking-sft-data
+    subset: logical_math_coding_wizard8x22b
+    split: reasoning_high
+    streaming: true
+    format: chat
+    category: coding
+    language: ja
+    target_tokens: 100000
+
+  # --- 6. Agent / Tool Call & Chat Retention (0.40M tokens, 10%) ---
+  - name: sft_agentic_ja_med
+    repo_id: llm-jp/llm-jp-4.1-thinking-sft-data
+    subset: nemotron_agentic_mix_v0.1.1_ja
+    split: reasoning_medium
+    streaming: true
+    format: chat
+    category: agent_tool
+    language: ja
+    target_tokens: 200000
+
+  - name: sft_chat_v3_low
+    repo_id: llm-jp/llm-jp-4.1-thinking-sft-data
+    subset: nemotron_post_v3_chat
+    split: reasoning_low
+    streaming: true
+    format: chat
+    category: general_chat
+    language: en
+    target_tokens: 200000

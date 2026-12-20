@@ -1,0 +1,26 @@
+# Stage 1 Router KD config for HOPE 25%-pruned llm-jp-4.1-32b-a3b-thinking
+# Local RTX 5090 (32 GB): student_mode: fp8_b64 (~27 GB VRAM)
+# Colab G4 (96 GB) / H100 (80 GB) / A100 (80 GB): override --student-mode bf16
+
+student_model_dir: runs/llmjp41_hope_25pct_seq_fp8_b64/model
+data_path: data/recovery_llmjp41_4m.parquet
+teacher_cache_dir: runs/teacher_cache_recovery_4m
+output_dir: runs/llmjp41_hope_25pct_router_kd
+student_mode: fp8_b64
+epochs: 1
+batch_size: 4
+grad_accum_steps: 2
+learning_rate: 5.0e-5
+weight_decay: 0.0
+warmup_ratio: 0.05
+max_grad_norm: 1.0
+temperature: 1.0
+ce_alpha: 0.0
+loss_mask: all
+max_seq_len: 2048
+lm_head_chunk_tokens: 256
+gradient_checkpointing: true
+seed: 42
+log_every: 10
+device: cuda
+dtype: bfloat16

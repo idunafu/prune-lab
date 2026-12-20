@@ -497,6 +497,9 @@ HOPE 25% 枝刈り＋FP8 `[64, 64]` の公式 17 指標比較（平均 -6.04 pp�
   * **ローカル RTX 5090（32 GB）**: 凍結バックボーンを **Block-wise FP8 `[64, 64]`（23.86 GiB）** で保持＋勾配チェックポイント有効化＋`mlp.gate` のみ BF16/FP32 学習（総 VRAM **~27 GiB** でオフロードなし完走）。学習後、更新された 32 枚の `mlp.gate.weight`（15 MB）を元の BF16 枝刈りチェックポイントへ直接差し戻すため量子化マージ誤差が発生しない。
   * **Colab A100 / H100（80 GB、`colab --auth=adc`）**: 46 GB の重み転送は行わず、**`pruning_plan.json`（15 KB）のみ転送**し、Colab 側で HF Hub から元モデルを取得→即座に 96 experts へスライス→**完全 BF16 生徒（46 GB）**のまま Router KD を実行し、学習済み `mlp.gate`（15 MB）のみ持ち帰る。
 * **検証ゲート**: 完了直後に Tier 1 Held-out KL（基準値 `0.254`）と Tier 2 軽量ベンチ（1分）で即時効果判定し、改善を確認してから Stage 2 / Tier 3 へ進む。
+* **HOPE 25% 実機検証結果（RTX 5090 / `fp8_b64` 凍結生徒、4M tok 1 epoch、計 ~60 分）**:
+  * Tier 1 Held-out（BF16 チェックポイントへ 15 MB ルータを差し戻し評価）: Overall KL **`0.25420 → 0.22050` (-13.3%)**、Top-1 Match **`82.40% → 83.36%` (+0.96 pp)**、PPL `6.2331 → 6.0601`。全 4 カテゴリ（`coding` KL -33.8%、`agent_tool` KL -23.8%）および全 7 言語（未学習の `de/fr/ko/ru/zh` 含む）が同時改善し、忘却ゼロと FP8→BF16 ルータ転移を実証。
+  * Tier 2 軽量実生成（FP8 `[64, 64]`、158 問）: Macro Avg `86.60%`（枝刈り直後 `86.67%` / 元 BF16 `86.81%`、`humaneval` `80.00% → 83.33%`、`creative_multilingual_light` `91.67% → 100.00%`）。
 
 #### Stage 2: Attention + 残存 Experts LoRA 回復（KL 蒸留 + CE）
 * **狙い**: Stage 1 でルータ境界を整えた上で、ルータ再校正だけでは戻せない**削除エキスパート分の知識穴埋め（Science / Knowledge / Math / IF）**を行う。
