@@ -512,25 +512,29 @@ HOPE 25% 枝刈り＋FP8 `[64, 64]` の公式 17 指標比較（平均 -6.04 pp�
 
 #### Stage 2: Attention + 残存 Experts LoRA 回復（KL 蒸留 + CE）
 * **狙い**: Stage 1 でルータ境界を整えた上で、ルータ再校正だけでは戻せない**削除エキスパート分の知識穴埋め（Science / Knowledge / Math / IF）**を行う。
-* **学習対象**:
-  * Attention（`q/k/v/o_proj`）LoRA + **残存 96 エキスパート（`gate_up_proj` / `down_proj`）LoRA** + ルータ（`mlp.gate`）継続学習。
-  * ※`transformers v5` の 3D 融合 `Qwen3MoeExperts` に対しては、専用 LoRA ラッパーまたは per-expert 分解経由で全 96 エキスパートへ確実に LoRA を適用する。
-* **ロス関数**: Stage 1 で生成したオフライン Top-K 教師キャッシュを再利用し、$\mathcal{L} = (1-\alpha)\,D_{\mathrm{KL}}^{\text{topK+tail}} + \alpha\,\mathcal{L}_{\mathrm{CE}}$（例：$\alpha=0.25$、`assistant_mask` 適用）で教師分布にアンカーしつつ忘却を抑止する。
-* **実行環境**:
-  * **Colab G4 (96 GB) / H100 / A100 (80 GB)（推奨）**: Web UI から手動で高 VRAM ランタイムを取得し、完全 BF16 ベース（46 GB）＋ LoRA/AdamW（~2 GB）＋ 活性化（~14 GB）≈ **62 GB** で 4-bit 量子化誤差ゼロの BF16 LoRA 学習を実行→アダプタ（~300–500 MB）のみ持ち帰り、ローカルの BF16 チェックポイントへマージ。
-  * **ローカル RTX 5090 32 GB（代替）**: 4-bit NF4 QLoRA または FP8 `[64, 64]` 凍結ベース + LoRA ＋ `gradient_checkpointing` で実行し、元の BF16 重みへマージ。
+* **学習対象（非対称ランク・計約 216M パラメータ / 保存アダプタ約 430 MB）**:
+  * Attention（`q/k/v/o_proj`）LoRA: `r = 16, alpha = 32`（11.0M）
+  * **残存 96 エキスパート（3D 融合 `gate_up_proj` / `down_proj` 専用 `LoRAQwen3MoeExperts`）**: `r = 8, alpha = 16`（196.6M）
+  * Router（`mlp.gate.weight`）: Stage 1 校正済み重みから低学習率で継続微調整（`lr_router = 1e-5`、7.9M）
+  * ※全 LoRA / Router 重みは FP32 マスターで更新し、BF16 計算と高精度マージ（`merge-lora`）を両立。
+* **ロス関数・スケジュール**:
+  * オフライン Top-64+Tail 教師キャッシュを用い、$\mathcal{L} = 0.75\,D_{\mathrm{KL}}^{\text{top64+tail}}(\tau=1.0) + 0.25\,\mathcal{L}_{\mathrm{CE}}$（`loss_mask = assistant_only`、`max_seq_len = 4096`）で忘却を抑止しつつ知識回復。
+  * 学習率スケジュールは `cosine`（既定、`lr_lora = 1e-4`, `warmup = 5%`）および `wsd`（Warmup-Stable-Decay、decay 直前チェックポイント保存対応）の両対応。
+* **実行環境・CLI**:
+  * **Colab G4 (96 GB) / A100-H100 (80 GB)（最推奨・G4 最強コスパ）**: Web UI で手動確保したランタイムへ `plan.json` (15 KB) ＋ Stage 1 `routers.safetensors` (15 MB) ＋ `recovery_llmjp41_20m.parquet` のみ転送し、`scripts/colab_stage2_lora.py` で実行。CPU オンザフライスライス（128→96 experts）＋完全 BF16（約 64 GB VRAM）で学習し、アダプタ（約 430 MB）のみ持ち帰ってローカルで `prune-lab merge-lora` → Block-wise FP8 `[64, 64]` 再量子化を行う。
+  * **ローカル RTX 5090 32 GB（代替）**: `student_mode: fp8_b64` で FP8 `[64, 64]` 凍結ベース + LoRA にも対応。
 
-#### 回復学習用データ構成（On-distribution・弱点補強型）
-`llm-jp/llm-jp-4.1-thinking-sft-data` の公式サブセット（全サブセットで `reasoning_low` / `reasoning_medium` / `reasoning_high` 完備）を主軸とし、Harmony 形式・`reasoning_effort` 制御・Tool Calling を 100% 維持しながら落ち幅の大きい領域を重点配分する（Stage 1: **4M〜8M トークン**、Stage 2: **20M〜40M トークン**、1 epoch）。
+#### 回復学習用データ構成（On-distribution・弱点補強＋忘却防止型）
+`llm-jp/llm-jp-4.1-thinking-sft-data` の公式サブセット（全サブセットで `reasoning_low` / `reasoning_medium` / `reasoning_high` 完備）を主軸とし、Harmony 形式・`reasoning_effort` 制御・Tool Calling を 100% 維持しながら落ち幅の大きい領域を重点配分する（Stage 1: **4M トークン / `seq=2048`**、Stage 2: **20M トークン / `seq=4096`**、1 epoch）。
 
-| ドメイン | 比率 | 公式サブセット（`llm-jp/llm-jp-4.1-thinking-sft-data`） | 主な回復ターゲット |
+| ドメイン | Stage 2 比率 (20M) | 公式サブセット（`llm-jp/llm-jp-4.1-thinking-sft-data`） | 主な回復ターゲット |
 | :--- | :---: | :--- | :--- |
-| **Science / STEM** | 25% | `nemotron3_sft_science_vendor`, `nemotron_post_v2_stem` | GPQA @1 (-17.3 pp), JGPQA (-15.1 pp) |
-| **日本語 Knowledge & QA** | 25% | `llmjp_extraction_wiki_ja_v0.3`, `jaster_v1.4.1`, `llmjp_magpie_sft_v1.0` | JEMHopQA (-16.0 pp) |
-| **Math** | 20% | `nemotron_post_v3_math`, `nemotron3_sft_multilingual_v2_math_ja_stackoverflow` | Math 500 (-6.4 pp), PolyMath JA (-7.4 pp) |
-| **Instruction Following** | 10% | `nemotron_post_v3_if` | MIFEval JA (-7.0 pp) |
-| **Code** | 10% | `synthetic_jp_en_coding`, `logical_math_coding_wizard8x22b` | JHumanEval / HumanEval+ @1 (-4.2〜-4.5 pp) |
-| **Agent / Chat 維持** | 10% | `nemotron_agentic_mix_v0.1.1_ja`, `nemotron_post_v3_chat` | Tool Call・Harmony 維持 |
+| **Science / STEM** | 25% (5.0M) | `nemotron3_sft_science_vendor`, `nemotron_post_v2_stem` | GPQA @1, JGPQA (-13.6 pp) |
+| **日本語 Knowledge & QA** | 20% (4.0M) | `llmjp_extraction_wiki_ja_v0.3`, `jaster_v1.4.1`, `llmjp_magpie_sft_v1.0` | JEMHopQA (-12.9 pp), JamC-QA |
+| **Math** | 20% (4.0M) | `nemotron_post_v3_math`, `nemotron3_sft_multilingual_v2_math_ja_stackoverflow` | Math 500 (-6.2 pp), PolyMath JA (-5.0 pp) |
+| **Instruction Following** | 15% (3.0M) | `nemotron_post_v3_if` | MIFEval JA (-9.2 pp), IFBench |
+| **Code** | 10% (2.0M) | `synthetic_jp_en_coding`, `logical_math_coding_wizard8x22b` | HumanEval+ / JHumanEval |
+| **Agent / Chat 保護** | 10% (2.0M) | `nemotron_agentic_mix_v0.1.1_ja`, `nemotron_post_v3_chat` | Tool Call・Harmony 忘却防止 |
 
 ※Reasoning split は `low 20% / medium 40% / high 40%` で混合し、全 `reasoning_effort` 帯のルーティングと出力分布を均等に校正する。
 

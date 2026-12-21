@@ -13,13 +13,14 @@ from rich.table import Table
 from prune_lab.config.data_config import DataPrepConfig
 from prune_lab.config.eval_config import ApiEvalConfig
 from prune_lab.config.prune_config import PruneRunConfig, PruningConfig, SuperExpertsConfig
-from prune_lab.config.recover_config import RouterKDConfig, TeacherCacheConfig
+from prune_lab.config.recover_config import LoRAKDConfig, RouterKDConfig, TeacherCacheConfig
 from prune_lab.data.dataset import CalibrationDataset, prepare_calibration_dataset
 from prune_lab.engine.runner import run_calibrate, run_pruning, run_solve
 from prune_lab.eval.api_runner import run_api_eval
 from prune_lab.eval.ppl_kl import build_teacher_cache, evaluate_ppl_kl
 from prune_lab.eval.report import build_comparison_markdown, build_ppl_kl_markdown
 from prune_lab.export.report import build_report_markdown, summarize_run_dir
+from prune_lab.recover.lora_kd import merge_lora_to_checkpoint, run_lora_kd
 from prune_lab.recover.router_kd import apply_routers_to_checkpoint, run_router_kd
 from prune_lab.recover.teacher_cache import build_offline_teacher_cache
 from prune_lab.verify.smoke_eval import run_smoke_eval
@@ -518,3 +519,94 @@ def apply_routers_cmd(
     """Apply calibrated `routers.safetensors` into a BF16 or FP8 checkpoint (rewriting only gate weights)."""
     out = apply_routers_to_checkpoint(src_model_dir=src, routers_path=routers, dst_model_dir=dst)
     console.print(f"[green]Applied calibrated routers[/green] -> {out}")
+
+
+@app.command("recover-lora")
+def recover_lora_cmd(
+    config: Path | None = typer.Option(None, "--config", "-c", help="Optional Stage 2 LoRA KD YAML config."),
+    student: str | None = typer.Option(None, "--student", help="Student model path/ID (pruned or unpruned+--plan)."),
+    plan: Path | None = typer.Option(None, "--plan", help="Optional HOPE plan.json for on-the-fly CPU slicing."),
+    init_routers: Path | None = typer.Option(None, "--init-routers", help="Optional Stage 1 routers.safetensors."),
+    data: Path | None = typer.Option(None, "--data", "-d", help="Recovery dataset Parquet path."),
+    teacher_cache: Path | None = typer.Option(None, "--teacher-cache", help="Offline teacher cache directory."),
+    output_dir: Path | None = typer.Option(None, "--output-dir", "-o", help="Output directory for LoRA adapter & logs."),
+    student_mode: Literal["bf16", "fp8_b64"] | None = typer.Option(None, "--student-mode"),
+    lr_schedule: Literal["cosine", "wsd"] | None = typer.Option(None, "--lr-schedule"),
+    epochs: int | None = typer.Option(None, "--epochs"),
+    batch_size: int | None = typer.Option(None, "--batch-size"),
+    grad_accum: int | None = typer.Option(None, "--grad-accum"),
+    lr_lora: float | None = typer.Option(None, "--lr-lora"),
+    lr_router: float | None = typer.Option(None, "--lr-router"),
+    max_seq_len: int | None = typer.Option(None, "--max-seq-len"),
+    ce_alpha: float | None = typer.Option(None, "--ce-alpha"),
+    loss_mask: Literal["all", "assistant_only"] | None = typer.Option(None, "--loss-mask"),
+    device: str | None = typer.Option(None, "--device"),
+) -> None:
+    """Run Stage 2 Attention + Remaining Experts LoRA KD+CE recovery training."""
+    if config is not None:
+        cfg = LoRAKDConfig.from_yaml(config)
+    else:
+        if not student or not data or not teacher_cache:
+            raise typer.BadParameter("Provide --config or all of --student, --data, --teacher-cache")
+        cfg = LoRAKDConfig(
+            student_model_dir=student,
+            data_path=str(data),
+            teacher_cache_dir=str(teacher_cache),
+        )
+    if student is not None:
+        cfg.student_model_dir = student
+    if plan is not None:
+        cfg.plan_path = str(plan)
+    if init_routers is not None:
+        cfg.init_routers_path = str(init_routers)
+    if data is not None:
+        cfg.data_path = str(data)
+    if teacher_cache is not None:
+        cfg.teacher_cache_dir = str(teacher_cache)
+    if output_dir is not None:
+        cfg.output_dir = str(output_dir)
+    if student_mode is not None:
+        cfg.student_mode = student_mode
+    if lr_schedule is not None:
+        cfg.lr_schedule = lr_schedule
+    if epochs is not None:
+        cfg.epochs = epochs
+    if batch_size is not None:
+        cfg.batch_size = batch_size
+    if grad_accum is not None:
+        cfg.grad_accum_steps = grad_accum
+    if lr_lora is not None:
+        cfg.lr_lora = lr_lora
+    if lr_router is not None:
+        cfg.lr_router = lr_router
+    if max_seq_len is not None:
+        cfg.max_seq_len = max_seq_len
+    if ce_alpha is not None:
+        cfg.ce_alpha = ce_alpha
+    if loss_mask is not None:
+        cfg.loss_mask = loss_mask
+    if device is not None:
+        cfg.device = device
+
+    summary = run_lora_kd(cfg)
+    console.print(
+        f"[green]Stage 2 LoRA KD complete[/green] in {summary['elapsed_seconds']:.1f}s | "
+        f"loss: {summary['initial_loss']} -> {summary['final_loss']} "
+        f"(KL {summary['initial_kl']} -> {summary['final_kl']}, CE {summary['initial_ce']} -> {summary['final_ce']}) | "
+        f"adapter={summary['adapter_path']}"
+    )
+
+
+@app.command("merge-lora")
+def merge_lora_cmd(
+    src: Path = typer.Option(..., "--src", help="Source BF16 pruned HF checkpoint directory."),
+    adapter: Path = typer.Option(..., "--adapter", help="Stage 2 adapter directory containing lora_adapter.safetensors."),
+    dst: Path = typer.Option(..., "--dst", "-o", help="Destination merged BF16 HF checkpoint directory."),
+) -> None:
+    """Merge Stage 2 LoRA adapter (+ updated routers) into a BF16 pruned HF checkpoint."""
+    out = merge_lora_to_checkpoint(src_model_dir=src, adapter_dir=adapter, dst_model_dir=dst)
+    console.print(f"[green]Merged Stage 2 LoRA into BF16 checkpoint[/green] -> {out}")
+
+
+if __name__ == "__main__":
+    app()

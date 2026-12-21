@@ -1,0 +1,46 @@
+# Stage 2 Attention + Remaining 96 Experts LoRA KD+CE config for HOPE 25%-pruned llm-jp-4.1
+# Target hardware: Google Colab G4 (RTX PRO 6000 Blackwell 96 GB) or A100/H100 80 GB (full BF16)
+# On Colab: pass --student llm-jp/llm-jp-4.1-32b-a3b-thinking --plan plan.json --init-routers routers.safetensors
+# so no 45 GB model upload is needed.
+
+student_model_dir: llm-jp/llm-jp-4.1-32b-a3b-thinking
+plan_path: runs/llmjp41_hope_25pct_seq/plan.json
+init_routers_path: runs/llmjp41_hope_25pct_router_kd/routers.safetensors
+data_path: data/recovery_llmjp41_20m.parquet
+teacher_cache_dir: runs/teacher_cache_recovery_20m
+output_dir: runs/llmjp41_hope_25pct_stage2_lora
+student_mode: bf16
+
+# Asymmetric LoRA ranks (~216M trainable params total -> ~430 MB BF16 adapter)
+attn_lora_r: 16
+attn_lora_alpha: 32.0
+expert_lora_r: 8
+expert_lora_alpha: 16.0
+lora_dropout: 0.0
+train_router: true
+
+# Optimization (Warmup + Cosine default; switch lr_schedule to wsd if planning extension)
+epochs: 1
+batch_size: 2
+grad_accum_steps: 8
+lr_lora: 1.0e-4
+lr_router: 1.0e-5
+weight_decay: 0.01
+lr_schedule: cosine
+warmup_ratio: 0.05
+wsd_decay_ratio: 0.20
+save_pre_decay_checkpoint: true
+save_every_steps: 200
+max_grad_norm: 1.0
+
+# Loss: 75% Top-64+Tail Forward KL + 25% CE on assistant tokens (thinking + final)
+temperature: 1.0
+ce_alpha: 0.25
+loss_mask: assistant_only
+max_seq_len: 4096
+lm_head_chunk_tokens: 512
+gradient_checkpointing: true
+seed: 42
+log_every: 10
+device: cuda
+dtype: bfloat16

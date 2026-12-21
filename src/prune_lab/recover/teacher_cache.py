@@ -226,6 +226,7 @@ def _build_cache_direct(
         str(model_dir),
         dtype=dtype,
         low_cpu_mem_usage=True,
+        attn_implementation="sdpa",
         trust_remote_code=False,
     ).to(device=device)
     model.eval()
