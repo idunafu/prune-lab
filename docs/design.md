@@ -450,7 +450,7 @@ runs/llmjp41_hope_25pct/
    * 6 タスク 158 問（`jcommonsenseqa` / `mmmlu_ja` / `mgsm_ja` / `humaneval` / `tool_call_light` / `creative_multilingual_light`）。FP8 SGLang 上で **約 1 分/モデル**。量子化劣化・ツール呼び出し・パーサ整合性の即時確認に使用。
 3. **Tier 3（`swallow-evaluation-instruct` 標準代表 10 タスク）**:
    * `llm-jp-4.1` 公式評価と同一フレームワーク・同一設定（`reasoning_effort="high"`, `context_length=32768`）で全 6 カテゴリを網羅する本番比較セット。
-   * 超長時間の複数サンプリングタスク（`lcb:codegeneration_v6` `N=10`, `aime_N32`, `swallow_jhumaneval` `N=10`）および巨大 QA 全件（JMMLU 7k / MMLU-ProX 各 11.7k）を除外・軽量化し、**1 モデル一晩（約 8〜8.5 時間）で完走**する構成とする。
+   * 超長時間の複数サンプリングタスク（`lcb:codegeneration_v6` `N=10`, `aime_N32`, `swallow_jhumaneval` `N=10`）および巨大 QA 全件（JMMLU 7k / MMLU-ProX 各 11.7k）を除外・軽量化し、**1 モデル一晩（実測 約 7.2 時間）で完走**する構成とする。
 
 #### 推奨推論サーバー設定（SGLang 1.0 / RTX 5090 32 GB / HOPE 25% + FP8）
 * **FP8 量子化方式**: Fine-Grained Block-wise FP8（`float8_e4m3fn`, `weight_block_size: [64, 64]`, 動的 `1x64` 活性化量子化）。`moe_intermediate_size=960` が 128 で割り切れないため `[64, 64]` を採用し、`embed_tokens` / `lm_head` / `mlp.gate`（ルータ）/ Norm は BF16 を維持する（25% 枝刈り版で **23.86 GiB**）。
@@ -460,22 +460,22 @@ runs/llmjp41_hope_25pct/
   * `--kv-cache-dtype fp8_e4m3 --mem-fraction-static 0.90 --context-length 32768`（KV キャッシュ **約 119k トークン**確保、長考時のリトラクト緩和）
 * **認証**: `HF_HOME` をローカルキャッシュへ向ける場合、gated データセット（`llm-jp/jgpqa` 等）用に `HF_TOKEN_PATH="${HOME}/.cache/huggingface/token"` を併記する。
 
-#### Tier 3 標準代表 10 タスク一覧と想定所要時間
+#### Tier 3 標準代表 10 タスク一覧と実測所要時間
 条件：RTX 5090 1 枚、HOPE 25% 枝刈り + Block-wise FP8 `[64, 64]` + FP8 KV キャッシュ、`reasoning_effort="high"`、`temperature=0.6, top_p=0.95`（`HumanEval+` のみ `temperature=0.2, top_p=0.95`）。
 
-| # | カテゴリ | タスク ID（`swallow-evaluation-instruct`） | 設問数 / 設定 | 想定所要時間 | 根拠 |
+| # | カテゴリ | タスク ID（`swallow-evaluation-instruct`） | 設問数 / 設定 | 実測所要時間（FP8 KV） | 備考 |
 | :-: | :--- | :--- | :--- | ---: | :--- |
-| 1 | **Math** | `swallow\|math_500\|0\|0` | 500 問（`N=1`） | **約 1h 25m** | 実測 1h 26m（FP8 KV） |
-| 2 | **Math** | `swallow\|polymath_japanese:high\|0\|0` | 125 問（`N=1`） | **約 1h 40m** | 実測 1h 41m（FP8 KV） |
-| 3 | **Science** | `swallow\|jgpqa:diamond\|0\|0` | 198 問（`N=1`, gated） | **約 1h 05m** | 実測 1h 05m（FP8 KV） |
-| 4 | **Knowledge** | `swallow\|jemhopqa_cot\|0\|0` | 120 問（`N=1`） | **約 15〜20m** | 実測 24m（BF16 KV）→ FP8 KV で短縮 |
-| 5 | **Knowledge** | `swallow\|jamcqa\|0\|0`（一部） | `--max-samples 500`（`N=1`） | **約 25〜45m** | 推定（4 択・CoT なし、32 並列） |
-| 6 | **Code** | `humaneval+ @1`（`N=1` 版カスタムタスク） | 164 問（`N=1`, `t=0.2`） | **約 35〜45m** | 推定（標準 `N=10` 実測 7h 15m の 1/10＋高並列化） |
-| 7 | **IF** | `swallow\|mifeval_ja\|0\|0` | 172 問（`N=1`） | **約 35〜40m** | 実測 54m（BF16 KV）→ FP8 KV で短縮 |
-| 8 | **IF** | `swallow\|ifbench_singleturn\|0\|0` | 300 問（`N=1`） | **約 1h 10m** | 実測 1h 11m（FP8 KV） |
-| 9 | **MT** | `swallow\|wmt20:en-ja\|0\|0` | 1,000 文（`N=1`） | **約 20m** | 実測 19m（FP8 KV） |
-| 10 | **MT** | `swallow\|wmt20:ja-en\|0\|0` | 993 文（`N=1`） | **約 25m** | 実測 26m（FP8 KV） |
-| | **合計** | **全 6 カテゴリ・10 タスク** | | **約 8.0〜8.5 時間** | 夜間 `tmux` 放置 1 回で完走 |
+| 1 | **Math** | `swallow\|math_500\|0\|0` | 500 問（`N=1`, conc=28） | **1h 23m** | Pre 1h 26m / Post 1h 23m |
+| 2 | **Math** | `swallow\|polymath_japanese:high\|0\|0` | 125 問（`N=1`, conc=28） | **1h 33m** | Pre 1h 41m / Post 1h 33m |
+| 3 | **Science** | `swallow\|jgpqa:diamond\|0\|0` | 198 問（`N=1`, gated, conc=28） | **1h 05m** | Pre 1h 05m / Post 1h 05m |
+| 4 | **Knowledge** | `swallow\|jemhopqa_cot\|0\|0` | 120 問（`N=1`, conc=32） | **11m** | BF16 KV 24m → FP8 KV で半減 |
+| 5 | **Knowledge** | `swallow\|jamcqa\|0\|0`（一部） | `--max-samples 500`（`N=1`, conc=32） | **21m** | 先頭 500 問固定スライス |
+| 6 | **Code** | `custom\|humanevalplus_n1\|0\|0`（`N=1`） | 164 問（`N=1`, `t=0.2`, conc=24） | **27m** | 標準 `N=10`（7h 15m）の 1/16 |
+| 7 | **IF** | `swallow\|mifeval_ja\|0\|0` | 172 問（`N=1`, conc=32） | **34m** | BF16 KV 54m → FP8 KV で短縮 |
+| 8 | **IF** | `swallow\|ifbench_singleturn\|0\|0` | 300 問（`N=1`, conc=32） | **1h 07m** | Pre 1h 11m / Post 1h 07m |
+| 9 | **MT** | `swallow\|wmt20:en-ja\|0\|0` | 1,000 文（`N=1`, conc=32） | **15m** | Pre 19m / Post 15m |
+| 10 | **MT** | `swallow\|wmt20:ja-en\|0\|0` | 993 文（`N=1`, conc=32） | **15m** | Pre 26m / Post 15m |
+| | **合計** | **全 6 カテゴリ・10 タスク** | | **7h 12m** | 夜間 `tmux` 放置 1 回で完走（エラー 0） |
 
 * **実装上の補足**:
   * `swallow-evaluation-instruct` 標準の `swallow|humanevalplus` は内部で `num_samples=10` 固定のため、`--custom-tasks` で `N=1`（`pass@1`）版ラッパーを指定して実行する。
@@ -500,6 +500,15 @@ HOPE 25% 枝刈り＋FP8 `[64, 64]` の公式 17 指標比較（平均 -6.04 pp�
 * **HOPE 25% 実機検証結果（RTX 5090 / `fp8_b64` 凍結生徒、4M tok 1 epoch、計 ~60 分）**:
   * Tier 1 Held-out（BF16 チェックポイントへ 15 MB ルータを差し戻し評価）: Overall KL **`0.25420 → 0.22050` (-13.3%)**、Top-1 Match **`82.40% → 83.36%` (+0.96 pp)**、PPL `6.2331 → 6.0601`。全 4 カテゴリ（`coding` KL -33.8%、`agent_tool` KL -23.8%）および全 7 言語（未学習の `de/fr/ko/ru/zh` 含む）が同時改善し、忘却ゼロと FP8→BF16 ルータ転移を実証。
   * Tier 2 軽量実生成（FP8 `[64, 64]`、158 問）: Macro Avg `86.60%`（枝刈り直後 `86.67%` / 元 BF16 `86.81%`、`humaneval` `80.00% → 83.33%`、`creative_multilingual_light` `91.67% → 100.00%`）。
+  * Tier 3 代表 10 タスク（FP8 `[64, 64]`、`reasoning_effort=high`、7h 12m、エラー 0）: 比較可能 9 タスク中 **7 タスク改善**（同一プロトコル 8 タスク平均 `46.53% → 47.29%` = **`+0.76 pp`**、9 タスク全体 `+0.39 pp`）。
+    * `JEMHopQA (f1)`: `0.4800 → 0.5111` (**`+3.11 pp`**、公式 `0.640`)
+    * `PolyMath JA high`: `0.2560 → 0.2800` (**`+2.40 pp`**、公式 `0.330`)
+    * `IFBench (inst_strict / avg)`: `0.5610 / 0.5652 → 0.5640 / 0.5835` (**`+0.30 / +1.83 pp`**、公式 `0.570`)
+    * `JGPQA Diamond`: `0.4293 → 0.4444` (**`+1.51 pp`**、公式 `0.580`)
+    * `WMT20 EN→JA / JA→EN`: `21.34 → 22.05` (**`+0.71`**) / `18.66 → 18.76` (**`+0.10`**)
+    * `Math 500`: `0.8660 → 0.8680` (**`+0.20 pp`**、公式 `0.930`)
+    * `MIFEval JA (inst_strict)`: `0.7301 → 0.7080` (`-2.21 pp`)、`HumanEval+ @1`: `0.8549 (N=10) → 0.8293 (N=1)`（単発分散）、`JamC-QA (500問)`: `0.4520`（基準値取得）。
+  * **結論**: 0.03%（15 MB）のルータ校正のみで論文理論値通りの回復を確認。残る専門知識・推論ギャップ（JGPQA `-13.6 pp` / JEMHopQA `-12.9 pp` / MIFEval JA `-9.2 pp`）の補完には Stage 2 LoRA（KD+CE）が必要。
 
 #### Stage 2: Attention + 残存 Experts LoRA 回復（KL 蒸留 + CE）
 * **狙い**: Stage 1 でルータ境界を整えた上で、ルータ再校正だけでは戻せない**削除エキスパート分の知識穴埋め（Science / Knowledge / Math / IF）**を行う。
@@ -508,8 +517,8 @@ HOPE 25% 枝刈り＋FP8 `[64, 64]` の公式 17 指標比較（平均 -6.04 pp�
   * ※`transformers v5` の 3D 融合 `Qwen3MoeExperts` に対しては、専用 LoRA ラッパーまたは per-expert 分解経由で全 96 エキスパートへ確実に LoRA を適用する。
 * **ロス関数**: Stage 1 で生成したオフライン Top-K 教師キャッシュを再利用し、$\mathcal{L} = (1-\alpha)\,D_{\mathrm{KL}}^{\text{topK+tail}} + \alpha\,\mathcal{L}_{\mathrm{CE}}$（例：$\alpha=0.25$、`assistant_mask` 適用）で教師分布にアンカーしつつ忘却を抑止する。
 * **実行環境**:
-  * **Colab A100/H100 80 GB（推奨）**: 完全 BF16 ベース（46 GB）＋ LoRA/AdamW（~2 GB）＋ 活性化（~14 GB）≈ **62 GB / 80 GB** で 4-bit 量子化誤差ゼロの BF16 LoRA 学習→アダプタ（~300–500 MB）のみ持ち帰り、ローカルの BF16 チェックポイントへマージ。
-  * **ローカル RTX 5090 32 GB（代替）**: 4-bit NF4 QLoRA（~14 GB ベース）＋ `gradient_checkpointing` で実行し、元の BF16 重みへマージ。
+  * **Colab G4 (96 GB) / H100 / A100 (80 GB)（推奨）**: Web UI から手動で高 VRAM ランタイムを取得し、完全 BF16 ベース（46 GB）＋ LoRA/AdamW（~2 GB）＋ 活性化（~14 GB）≈ **62 GB** で 4-bit 量子化誤差ゼロの BF16 LoRA 学習を実行→アダプタ（~300–500 MB）のみ持ち帰り、ローカルの BF16 チェックポイントへマージ。
+  * **ローカル RTX 5090 32 GB（代替）**: 4-bit NF4 QLoRA または FP8 `[64, 64]` 凍結ベース + LoRA ＋ `gradient_checkpointing` で実行し、元の BF16 重みへマージ。
 
 #### 回復学習用データ構成（On-distribution・弱点補強型）
 `llm-jp/llm-jp-4.1-thinking-sft-data` の公式サブセット（全サブセットで `reasoning_low` / `reasoning_medium` / `reasoning_high` 完備）を主軸とし、Harmony 形式・`reasoning_effort` 制御・Tool Calling を 100% 維持しながら落ち幅の大きい領域を重点配分する（Stage 1: **4M〜8M トークン**、Stage 2: **20M〜40M トークン**、1 epoch）。
