@@ -222,13 +222,21 @@ def _build_cache_direct(
         dataset.assistant_mask = [arr[: cfg.max_seq_len] for arr in dataset.assistant_mask]
         dataset.seq_lengths = [len(arr) for arr in dataset.input_ids]
 
-    model = AutoModelForCausalLM.from_pretrained(
-        str(model_dir),
-        dtype=dtype,
-        low_cpu_mem_usage=True,
-        attn_implementation="sdpa",
-        trust_remote_code=False,
-    ).to(device=device)
+    with open(model_dir / "config.json", encoding="utf-8") as f:
+        model_type = json.load(f).get("model_type")
+
+    if model_type == "qwen3_moe":
+        from prune_lab.recover.lora_student import load_bf16_qwen3_moe_direct
+
+        model = load_bf16_qwen3_moe_direct(model_dir, device=device, compute_dtype=dtype)
+    else:
+        model = AutoModelForCausalLM.from_pretrained(
+            str(model_dir),
+            dtype=dtype,
+            low_cpu_mem_usage=True,
+            attn_implementation="sdpa",
+            trust_remote_code=False,
+        ).to(device=device)
     model.eval()
     base_model = model.model
     lm_head = model.lm_head

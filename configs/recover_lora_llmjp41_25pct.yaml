@@ -21,8 +21,8 @@ train_router: true
 
 # Optimization (Warmup + Cosine default; switch lr_schedule to wsd if planning extension)
 epochs: 1
-batch_size: 2
-grad_accum_steps: 8
+batch_size: 8
+grad_accum_steps: 2
 lr_lora: 1.0e-4
 lr_router: 1.0e-5
 weight_decay: 0.01

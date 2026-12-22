@@ -25,17 +25,42 @@ REPO_DIR = WORK_DIR / "prune-lab"
 CACHE_DIR = WORK_DIR / "teacher_cache_20m"
 OUT_DIR = WORK_DIR / "stage2_out"
 HF_CACHE = WORK_DIR / "hf_cache"
+LOG_FILE = WORK_DIR / "stage2.log"
 MODEL_ID = "llm-jp/llm-jp-4.1-32b-a3b-thinking"
 
 
+def log_line(msg: str) -> None:
+    print(msg, flush=True)
+    with open(LOG_FILE, "a", encoding="utf-8") as lf:
+        lf.write(msg + "\n")
+
+
 def run_cmd(cmd: list[str], *, env: dict[str, str] | None = None) -> None:
-    print(f"\n>>> {' '.join(cmd)}", flush=True)
-    subprocess.run(cmd, check=True, env=env)
+    log_line(f"\n>>> {' '.join(cmd)}")
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        bufsize=1,
+        env=env,
+    )
+    assert proc.stdout is not None
+    with open(LOG_FILE, "a", encoding="utf-8") as lf:
+        for line in proc.stdout:
+            sys.stdout.write(line)
+            sys.stdout.flush()
+            lf.write(line)
+            lf.flush()
+    rc = proc.wait()
+    if rc != 0:
+        raise subprocess.CalledProcessError(rc, cmd)
 
 
 def main() -> None:
     WORK_DIR.mkdir(parents=True, exist_ok=True)
     HF_CACHE.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["pkill", "-9", "-f", "prune_lab.cli.main"], check=False)
 
     # 1. Hardware sanity check (require >= 75 GB VRAM for full BF16 Teacher + Student)
     import torch
@@ -51,9 +76,11 @@ def main() -> None:
         )
 
     total_d, _used_d, free_d = shutil.disk_usage("/content")
-    print(
-        f"[Disk /content] {free_d / (1024**3):.1f} GiB free / {total_d / (1024**3):.1f} GiB total",
-        flush=True,
+    with open("/proc/meminfo", encoding="utf-8") as mf:
+        mem = {k: int(v.split()[0]) for k, v in (line.split(":", 1) for line in mf)}
+    log_line(
+        f"[RAM] {mem['MemAvailable'] / (1024**2):.1f} GiB avail / {mem['MemTotal'] / (1024**2):.1f} GiB total | "
+        f"[Disk /content] {free_d / (1024**3):.1f} GiB free / {total_d / (1024**3):.1f} GiB total"
     )
 
     # 2. Unpack & install prune-lab (skip deps already satisfied on Colab)
@@ -90,11 +117,13 @@ def main() -> None:
                 "pyyaml",
                 "transformers>=5.0.0",
                 "huggingface_hub",
+                "hf-transfer",
             ]
         )
 
     env = os.environ.copy()
     env["HF_HOME"] = str(HF_CACHE)
+    env["HF_HUB_ENABLE_HF_TRANSFER"] = "1"
     env["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
     env["TOKENIZERS_PARALLELISM"] = "false"
 
@@ -119,7 +148,7 @@ def main() -> None:
                 "--mode",
                 "direct",
                 "--batch-size",
-                "4",
+                "8",
                 "--max-seq-len",
                 "4096",
                 "--top-k",

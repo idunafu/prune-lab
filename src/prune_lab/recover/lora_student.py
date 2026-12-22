@@ -18,9 +18,13 @@ import torch
 import torch.nn.functional as F
 from safetensors.torch import load_file
 from torch import nn
-from transformers.models.qwen3_moe.modeling_qwen3_moe import Qwen3MoeForCausalLM
+from transformers.models.qwen3_moe.configuration_qwen3_moe import Qwen3MoeConfig
+from transformers.models.qwen3_moe.modeling_qwen3_moe import (
+    Qwen3MoeForCausalLM,
+    Qwen3MoeRotaryEmbedding,
+)
 
-from prune_lab.engine.safetensors_io import resolve_model_dir
+from prune_lab.engine.safetensors_io import SafetensorsReader, resolve_model_dir
 from prune_lab.recover.fp8_student import (
     FrozenBlockFP8Linear,
     FrozenBlockFP8Qwen3MoeExperts,
@@ -283,6 +287,148 @@ def _apply_init_routers_in_memory(model: Qwen3MoeForCausalLM, routers_path: str 
         raise ValueError(f"No matching `model.layers.*.mlp.gate.weight` keys found in {routers_path}")
 
 
+def load_bf16_qwen3_moe_direct(
+    model_dir: str | Path,
+    *,
+    plan_path: str | Path | None = None,
+    init_routers_path: str | Path | None = None,
+    device: torch.device,
+    compute_dtype: torch.dtype,
+) -> Qwen3MoeForCausalLM:
+    """Stream BF16 Qwen3Moe weights directly onto `device` via meta-init (<2 GB peak CPU RAM).
+
+    If `plan_path` is provided, slices experts/routers on-the-fly during shard streaming so
+    pruned experts are never allocated on CPU or GPU. Supports both per-expert and 3D-fused
+    safetensors layouts.
+    """
+    resolved = resolve_model_dir(str(model_dir))
+    with open(resolved / "config.json", encoding="utf-8") as f:
+        raw_cfg = json.load(f)
+
+    keep_by_layer: dict[int, list[int]] = {}
+    if plan_path is not None:
+        with open(plan_path, encoding="utf-8") as f:
+            plan = json.load(f)
+        new_num_experts: int | None = None
+        for l_str, entry in plan["layers"].items():
+            if not entry.get("is_moe", False):
+                continue
+            keep = [int(i) for i in entry["keep_indices"]]
+            if new_num_experts is None:
+                new_num_experts = len(keep)
+            elif new_num_experts != len(keep):
+                raise ValueError(
+                    f"Non-uniform expert count ({new_num_experts} vs {len(keep)} at layer {l_str}) "
+                    "is not supported for direct Stage 2 loading."
+                )
+            keep_by_layer[int(l_str)] = keep
+        if new_num_experts is not None:
+            raw_cfg["num_experts"] = new_num_experts
+            raw_cfg["num_local_experts"] = new_num_experts
+
+    init_routers = load_file(str(init_routers_path), device="cpu") if init_routers_path is not None else {}
+
+    hf_cfg = Qwen3MoeConfig.from_dict(raw_cfg)
+    hf_cfg._attn_implementation = "sdpa"
+    hf_cfg.use_cache = False
+
+    with torch.device("meta"):
+        model = Qwen3MoeForCausalLM(hf_cfg)
+
+    num_layers = int(hf_cfg.num_hidden_layers)
+    num_experts = int(hf_cfg.num_experts)
+    hidden_size = int(hf_cfg.hidden_size)
+    moe_inter = int(hf_cfg.moe_intermediate_size)
+
+    with SafetensorsReader(resolved) as reader:
+        emb_w = reader.get_tensor("model.embed_tokens.weight", device=device, dtype=compute_dtype)
+        model.model.embed_tokens.load_state_dict({"weight": emb_w}, strict=True, assign=True)
+
+        norm_w = reader.get_tensor("model.norm.weight", device=device, dtype=compute_dtype)
+        model.model.norm.load_state_dict({"weight": norm_w}, strict=True, assign=True)
+
+        if reader.has_key("lm_head.weight"):
+            lm_w = reader.get_tensor("lm_head.weight", device=device, dtype=compute_dtype)
+        else:
+            lm_w = emb_w
+        model.lm_head.load_state_dict({"weight": lm_w}, strict=True, assign=True)
+
+        model.model.rotary_emb = Qwen3MoeRotaryEmbedding(config=hf_cfg).to(device=device)
+
+        for l in range(num_layers):
+            layer = model.model.layers[l]
+            prefix = f"model.layers.{l}"
+
+            for attr, key in (
+                ("input_layernorm", f"{prefix}.input_layernorm.weight"),
+                ("post_attention_layernorm", f"{prefix}.post_attention_layernorm.weight"),
+            ):
+                w = reader.get_tensor(key, device=device, dtype=compute_dtype)
+                getattr(layer, attr).load_state_dict({"weight": w}, strict=True, assign=True)
+
+            for attr, key in (
+                ("q_norm", f"{prefix}.self_attn.q_norm.weight"),
+                ("k_norm", f"{prefix}.self_attn.k_norm.weight"),
+            ):
+                if hasattr(layer.self_attn, attr) and reader.has_key(key):
+                    w = reader.get_tensor(key, device=device, dtype=compute_dtype)
+                    getattr(layer.self_attn, attr).load_state_dict({"weight": w}, strict=True, assign=True)
+
+            for proj in ("q_proj", "k_proj", "v_proj", "o_proj"):
+                w_key = f"{prefix}.self_attn.{proj}.weight"
+                b_key = f"{prefix}.self_attn.{proj}.bias"
+                sd = {"weight": reader.get_tensor(w_key, device=device, dtype=compute_dtype)}
+                if reader.has_key(b_key):
+                    sd["bias"] = reader.get_tensor(b_key, device=device, dtype=compute_dtype)
+                getattr(layer.self_attn, proj).load_state_dict(sd, strict=True, assign=True)
+
+            # MoE router + experts
+            keep = keep_by_layer.get(l, list(range(num_experts)))
+            gate_key = f"{prefix}.mlp.gate.weight"
+            if gate_key in init_routers:
+                gate_w = init_routers[gate_key].to(device=device, dtype=compute_dtype).contiguous()
+            else:
+                gate_full = reader.get_tensor(gate_key, device=device, dtype=compute_dtype)
+                if len(keep) != gate_full.shape[0]:
+                    keep_t = torch.tensor(keep, dtype=torch.long, device=device)
+                    gate_w = gate_full.index_select(0, keep_t).contiguous()
+                else:
+                    gate_w = gate_full
+            if tuple(gate_w.shape) != (num_experts, hidden_size):
+                raise ValueError(
+                    f"Gate shape mismatch at {gate_key}: got {tuple(gate_w.shape)}, expected {(num_experts, hidden_size)}"
+                )
+            layer.mlp.gate.load_state_dict({"weight": gate_w}, strict=True, assign=True)
+
+            fused_gu_key = f"{prefix}.mlp.experts.gate_up_proj"
+            fused_dn_key = f"{prefix}.mlp.experts.down_proj"
+            if reader.has_key(fused_gu_key) and reader.has_key(fused_dn_key):
+                gu_full = reader.get_tensor(fused_gu_key, device=device, dtype=compute_dtype)
+                dn_full = reader.get_tensor(fused_dn_key, device=device, dtype=compute_dtype)
+                if len(keep) != gu_full.shape[0]:
+                    keep_t = torch.tensor(keep, dtype=torch.long, device=device)
+                    gu_t = gu_full.index_select(0, keep_t).contiguous()
+                    dn_t = dn_full.index_select(0, keep_t).contiguous()
+                else:
+                    gu_t = gu_full
+                    dn_t = dn_full
+            else:
+                gu_t = torch.empty((num_experts, 2 * moe_inter, hidden_size), dtype=compute_dtype, device=device)
+                dn_t = torch.empty((num_experts, hidden_size, moe_inter), dtype=compute_dtype, device=device)
+                for new_e, old_e in enumerate(keep):
+                    g_key = f"{prefix}.mlp.experts.{old_e}.gate_proj.weight"
+                    u_key = f"{prefix}.mlp.experts.{old_e}.up_proj.weight"
+                    d_key = f"{prefix}.mlp.experts.{old_e}.down_proj.weight"
+                    gu_t[new_e, :moe_inter] = reader.get_tensor(g_key, device=device, dtype=compute_dtype)
+                    gu_t[new_e, moe_inter:] = reader.get_tensor(u_key, device=device, dtype=compute_dtype)
+                    dn_t[new_e] = reader.get_tensor(d_key, device=device, dtype=compute_dtype)
+
+            layer.mlp.experts.gate_up_proj = nn.Parameter(gu_t, requires_grad=False)
+            layer.mlp.experts.down_proj = nn.Parameter(dn_t, requires_grad=False)
+
+    return model
+
+
 def load_student_for_lora_kd(
     student_model_dir: str | Path,
     *,
@@ -303,20 +449,13 @@ def load_student_for_lora_kd(
     model_dir = resolve_model_dir(str(student_model_dir))
 
     if student_mode == "bf16":
-        # Load on CPU first if slicing so we never allocate pruned experts on GPU
-        model = Qwen3MoeForCausalLM.from_pretrained(
-            str(model_dir),
-            dtype=compute_dtype,
-            low_cpu_mem_usage=True,
-            attn_implementation="sdpa",
-            trust_remote_code=False,
+        model = load_bf16_qwen3_moe_direct(
+            model_dir,
+            plan_path=plan_path,
+            init_routers_path=init_routers_path,
+            device=device,
+            compute_dtype=compute_dtype,
         )
-        model.config.use_cache = False
-        if plan_path is not None:
-            slice_bf16_qwen3_moe_in_memory(model, plan_path)
-        if init_routers_path is not None:
-            _apply_init_routers_in_memory(model, init_routers_path)
-        model = model.to(device=device)
     elif student_mode == "fp8_b64":
         if plan_path is not None:
             raise ValueError("`plan_path` on-the-fly slicing is only supported with `student_mode='bf16'`.")

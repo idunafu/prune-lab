@@ -521,8 +521,15 @@ HOPE 25% 枝刈り＋FP8 `[64, 64]` の公式 17 指標比較（平均 -6.04 pp�
   * オフライン Top-64+Tail 教師キャッシュを用い、$\mathcal{L} = 0.75\,D_{\mathrm{KL}}^{\text{top64+tail}}(\tau=1.0) + 0.25\,\mathcal{L}_{\mathrm{CE}}$（`loss_mask = assistant_only`、`max_seq_len = 4096`）で忘却を抑止しつつ知識回復。
   * 学習率スケジュールは `cosine`（既定、`lr_lora = 1e-4`, `warmup = 5%`）および `wsd`（Warmup-Stable-Decay、decay 直前チェックポイント保存対応）の両対応。
 * **実行環境・CLI**:
-  * **Colab G4 (96 GB) / A100-H100 (80 GB)（最推奨・G4 最強コスパ）**: Web UI で手動確保したランタイムへ `plan.json` (15 KB) ＋ Stage 1 `routers.safetensors` (15 MB) ＋ `recovery_llmjp41_20m.parquet` のみ転送し、`scripts/colab_stage2_lora.py` で実行。CPU オンザフライスライス（128→96 experts）＋完全 BF16（約 64 GB VRAM）で学習し、アダプタ（約 430 MB）のみ持ち帰ってローカルで `prune-lab merge-lora` → Block-wise FP8 `[64, 64]` 再量子化を行う。
+  * **Colab G4 (96 GB) / A100-H100 (80 GB)（最推奨・G4 最強コスパ）**: Web UI で手動確保したランタイムへ `plan.json` (59 KB) ＋ Stage 1 `routers.safetensors` (16 MB) ＋ `recovery_llmjp41_20m.parquet` のみ転送し、`scripts/colab_stage2_lora.py` で実行。`load_bf16_qwen3_moe_direct`（`meta` 初期化＋`SafetensorsReader` 直接 GPU ロード、ピーク CPU RAM < 2 GB）で 128→96 experts スライス＋完全 BF16（ピーク VRAM **66.28 GiB / 95 GiB**）学習を行い、アダプタ（397 MB）＋更新ルータ（16 MB）のみ持ち帰ってローカルで `prune-lab merge-lora` → Block-wise FP8 `[64, 64]` 再量子化を行う。
   * **ローカル RTX 5090 32 GB（代替）**: `student_mode: fp8_b64` で FP8 `[64, 64]` 凍結ベース + LoRA にも対応。
+* **Stage 2 v1 実機検証結果（HOPE 25%、20M tok、`max_seq_len=4096`、`truncate`、Colab G4 計 ~4h 42m / ~53.5 CU）**:
+  * **Tier 1 Held-out（BF16）**: Overall KL **`0.25420 → 0.22050 → 0.20777` (-18.3%)**、Top-1 **`82.40% → 83.36% → 83.79%` (+1.39 pp)**、PPL `6.2331 → 5.8789`。未学習 5 言語（`de/fr/ko/ru/zh`）も全言語で Stage 1 からさらに `+1.0〜+1.5 pp` 改善（忘却ゼロ）。
+  * **Tier 2 軽量実生成（FP8 `[64, 64]`）**: `tool_call_light` **`100.00%`**（16/16）、`mgsm_ja` **`90.00%`**（元モデル超え）、`jcommonsenseqa` `96.67%`。
+  * **Tier 3 代表 10 タスク（FP8 `[64, 64]`、`reasoning_effort=high`、7h 10m、エラー 0）**:
+    * **大幅回復（6 タスク）**: `IFBench` **`0.5901`** (`+2.91 pp`、**公式 0.570 超え**)、`MIFEval JA` **`0.7434`** (`+3.54 pp` vs S1)、`JEMHopQA (f1)` **`0.5236`** (`+4.36 pp` vs Pre)、`JamC-QA (500問)` **`0.4760`** (`+2.40 pp` vs S1)、`WMT20 EN→JA / JA→EN` **`22.36` / `19.41`**（公式 `23.0 / 20.0` 肉薄）。
+    * **長考タスクの後退原因を特定**: `JGPQA` `0.4192` (-2.52 pp)、`Math 500` `0.8440` (-2.40 pp)、`PolyMath JA high` `0.2480` (-3.20 pp)、`HumanEval+ @1` `0.8171` (-1.22 pp) は、`prepare-data` の 4,096 末尾切断（Math 37% / Code 82% / Science 18% が `<|channel|>analysis` 途中で切断・EOS 欠損）により推論時の 32k 空回答率が `+2.4〜+5.6 pp` 増加したことが直接原因。
+    * **v2 対策**: `prepare-data` に `truncation_policy: drop`（超過サンプルは切断せずスキップして EOS 完備サンプルのみ採用）を導入し、G4 96 GB の余裕 VRAM を活かして `max_seq_len = 8192`（`bs=4, grad_accum=4`、想定 VRAM ~66 GiB）・`ce_alpha = 0.15` で再学習する。
 
 #### 回復学習用データ構成（On-distribution・弱点補強＋忘却防止型）
 `llm-jp/llm-jp-4.1-thinking-sft-data` の公式サブセット（全サブセットで `reasoning_low` / `reasoning_medium` / `reasoning_high` 完備）を主軸とし、Harmony 形式・`reasoning_effort` 制御・Tool Calling を 100% 維持しながら落ち幅の大きい領域を重点配分する（Stage 1: **4M トークン / `seq=2048`**、Stage 2: **20M トークン / `seq=4096`**、1 epoch）。
