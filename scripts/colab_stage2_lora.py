@@ -127,7 +127,16 @@ def main() -> None:
     env["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
     env["TOKENIZERS_PARALLELISM"] = "false"
 
-    # 3. Build 20M-token offline Top-64 teacher cache in direct mode (skip if already complete)
+    # 3. Read max_seq_len from uploaded YAML config so teacher cache & training stay aligned
+    cfg_path = WORK_DIR / "recover_lora_llmjp41_25pct.yaml"
+    import yaml
+
+    with open(cfg_path, encoding="utf-8") as cf:
+        raw_cfg = yaml.safe_load(cf) or {}
+    max_seq_len = int(raw_cfg.get("max_seq_len") or 4096)
+    cache_bs = 4 if max_seq_len >= 6144 else 8
+
+    # Build 20M-token offline Top-64 teacher cache in direct mode (skip if already complete)
     data_path = WORK_DIR / "recovery_llmjp41_20m.parquet"
     if not data_path.exists():
         raise FileNotFoundError(f"Missing recovery dataset: {data_path}")
@@ -148,9 +157,9 @@ def main() -> None:
                 "--mode",
                 "direct",
                 "--batch-size",
-                "8",
+                str(cache_bs),
                 "--max-seq-len",
-                "4096",
+                str(max_seq_len),
                 "--top-k",
                 "64",
                 "--temperature",
@@ -161,8 +170,7 @@ def main() -> None:
     else:
         print(f"[Cache] Reusing existing teacher cache at {CACHE_DIR}", flush=True)
 
-    # 4. Run Stage 2 BF16 LoRA KD+CE (slices 128 -> 96 experts on CPU, applies Stage 1 routers)
-    cfg_path = WORK_DIR / "recover_lora_llmjp41_25pct.yaml"
+    # 4. Run Stage 2 BF16 LoRA KD+CE (slices 128 -> 96 experts directly onto GPU, applies Stage 1 routers)
     plan_path = WORK_DIR / "plan.json"
     routers_path = WORK_DIR / "routers.safetensors"
 

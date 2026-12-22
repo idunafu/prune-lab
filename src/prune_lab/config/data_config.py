@@ -53,6 +53,8 @@ class DataPrepConfig(BaseModel):
     seed: int = 42
     max_seq_len: int = Field(default=4096, gt=0)
     min_seq_len: int = Field(default=16, ge=1)
+    truncation_policy: Literal["truncate", "drop"] = "truncate"
+    include_assistant_control_tokens: bool = False
     count_basis: Literal["total_tokens", "masked_tokens"] = "total_tokens"
     default_reasoning_effort: str | None = "medium"
     preview_samples_per_source: int = Field(default=2, ge=0)

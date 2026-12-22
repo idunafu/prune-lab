@@ -1,0 +1,47 @@
+# Stage 2 v2 Attention + Remaining 96 Experts LoRA KD+CE config for HOPE 25%-pruned llm-jp-4.1
+# Improvements over v1:
+#   - Uses EOS-complete 8192-token dataset (truncation_policy: drop + include_assistant_control_tokens: true)
+#   - max_seq_len: 8192 with batch_size: 4, grad_accum_steps: 4 (same 32,768 max tok/mb -> ~66 GiB / 95 GiB VRAM on G4)
+#   - ce_alpha: 0.15 (85% Forward KL + 15% CE) + lr_lora: 8e-5 for stronger teacher distribution anchoring
+
+student_model_dir: llm-jp/llm-jp-4.1-32b-a3b-thinking
+plan_path: runs/llmjp41_hope_25pct_seq/plan.json
+init_routers_path: runs/llmjp41_hope_25pct_router_kd/routers.safetensors
+data_path: data/recovery_llmjp41_20m_v2.parquet
+teacher_cache_dir: runs/teacher_cache_recovery_20m_v2
+output_dir: runs/llmjp41_hope_25pct_stage2_lora_v2
+student_mode: bf16
+
+# Asymmetric LoRA ranks (~216M trainable params total -> ~397 MB BF16 adapter)
+attn_lora_r: 16
+attn_lora_alpha: 32.0
+expert_lora_r: 8
+expert_lora_alpha: 16.0
+lora_dropout: 0.0
+train_router: true
+
+# Optimization (Warmup + Cosine; same 32,768 max tok/mb as v1 on G4 96 GB)
+epochs: 1
+batch_size: 4
+grad_accum_steps: 4
+lr_lora: 8.0e-5
+lr_router: 1.0e-5
+weight_decay: 0.01
+lr_schedule: cosine
+warmup_ratio: 0.05
+wsd_decay_ratio: 0.20
+save_pre_decay_checkpoint: true
+save_every_steps: 200
+max_grad_norm: 1.0
+
+# Loss: 85% Top-64+Tail Forward KL + 15% CE on full assistant spans (thinking + channel switch + final + <|return|>)
+temperature: 1.0
+ce_alpha: 0.15
+loss_mask: assistant_only
+max_seq_len: 8192
+lm_head_chunk_tokens: 512
+gradient_checkpointing: true
+seed: 42
+log_every: 10
+device: cuda
+dtype: bfloat16

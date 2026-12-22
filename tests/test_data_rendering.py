@@ -141,3 +141,52 @@ def test_inline_think_split_and_local_prepare_data(tmp_path: Path) -> None:
 
     strat = ds.sample_stratified_indices(max_tokens=15, seed=42)
     assert len(strat) >= 1
+
+
+def test_harmony_control_tokens_and_drop_policy(tmp_path: Path) -> None:
+    tok = _WhitespaceTokenizer()
+    short_h = (
+        "<|start|>user<|message|>hi<|end|>"
+        "<|start|>assistant<|channel|>analysis<|message|>ok think<|end|>"
+        "<|start|>assistant<|channel|>final<|message|>hello<|return|>"
+    )
+    long_h = (
+        "<|start|>user<|message|>hi<|end|>"
+        "<|start|>assistant<|channel|>analysis<|message|>"
+        + " ".join(f"w{i}" for i in range(40))
+        + "<|end|><|start|>assistant<|channel|>final<|message|>done<|return|>"
+    )
+
+    src = DataSourceConfig(name="h", local_path="dummy.jsonl", format="chat", target_tokens=100)
+    rec = normalize_row({"text": short_h}, src)
+    assert rec is not None
+    ids_on, mask_on = render_record(tok, rec, max_seq_len=256, include_assistant_control_tokens=True)
+    inc = [tok.decode([tid]) for tid, m in zip(ids_on, mask_on) if m == 1]
+    assert any("<|return|>" in t for t in inc)
+    assert any("<|end|>" in t for t in inc)
+
+    jsonl_path = tmp_path / "drop_test.jsonl"
+    jsonl_path.write_text(
+        json.dumps({"text": short_h}) + "\n" + json.dumps({"text": long_h}) + "\n",
+        encoding="utf-8",
+    )
+    out_pq = tmp_path / "drop.parquet"
+    cfg = DataPrepConfig(
+        model_id="dummy",
+        output_path=str(out_pq),
+        max_seq_len=20,
+        min_seq_len=4,
+        truncation_policy="drop",
+        include_assistant_control_tokens=True,
+        sources=[
+            DataSourceConfig(
+                name="drop_src",
+                local_path=str(jsonl_path),
+                format="chat",
+                target_tokens=500,
+            )
+        ],
+    )
+    summary = prepare_calibration_dataset(cfg, tokenizer=tok)
+    assert summary["num_samples"] == 1
+    assert summary["sources"][0]["skipped_too_long"] == 1

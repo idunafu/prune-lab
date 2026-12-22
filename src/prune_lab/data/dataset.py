@@ -60,7 +60,9 @@ def prepare_calibration_dataset(
         collected_masked = 0
         sample_count = 0
         skipped_errors = 0
+        skipped_too_long = 0
         previews_done = 0
+        render_cap = config.max_seq_len + 1 if config.truncation_policy == "drop" else config.max_seq_len
 
         for rec in iter_source_records(
             src,
@@ -68,11 +70,19 @@ def prepare_calibration_dataset(
             default_reasoning_effort=config.default_reasoning_effort,
         ):
             try:
-                input_ids, assistant_mask = render_record(tokenizer, rec, max_seq_len=config.max_seq_len)
+                input_ids, assistant_mask = render_record(
+                    tokenizer,
+                    rec,
+                    max_seq_len=render_cap,
+                    include_assistant_control_tokens=config.include_assistant_control_tokens,
+                )
             except Exception:  # noqa: BLE001
                 skipped_errors += 1
                 continue
             seq_len = len(input_ids)
+            if config.truncation_policy == "drop" and seq_len > config.max_seq_len:
+                skipped_too_long += 1
+                continue
             if seq_len < config.min_seq_len:
                 continue
             masked_len = int(sum(assistant_mask))
@@ -110,7 +120,7 @@ def prepare_calibration_dataset(
         print(
             f"  -> done '{src.name}': samples={sample_count:,}, total={collected_total:,}, "
             f"masked={collected_masked:,} ({(collected_masked / max(collected_total, 1)) * 100:.1f}%), "
-            f"skipped_errors={skipped_errors}",
+            f"skipped_too_long={skipped_too_long:,}, skipped_errors={skipped_errors}",
             flush=True,
         )
         source_summaries.append(
@@ -119,6 +129,7 @@ def prepare_calibration_dataset(
                 "category": src.category,
                 "language": src.language,
                 "samples": sample_count,
+                "skipped_too_long": skipped_too_long,
                 "skipped_errors": skipped_errors,
                 "total_tokens": collected_total,
                 "masked_tokens": collected_masked,

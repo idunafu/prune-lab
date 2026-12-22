@@ -9,10 +9,16 @@ from typing import Any
 
 from prune_lab.data.schema import CanonicalMessage, CanonicalRecord
 
-# Harmony assistant span:
+# Harmony assistant payload span (excludes control/stop tokens — default for HOPE calibration):
 # <|start|>assistant [...optional <|channel|>, to=..., <|constrain|>...] <|message|> [CONTENT] (<|end|> | <|call|> | <|return|> | EOF)
 _HARMONY_ASSISTANT_SPAN_RE = re.compile(
     r"<\|start\|>assistant(?:(?!<\|(?:start|message|end|call|return)\|>).)*?<\|message\|>(.*?)(?=<\|end\|>|<\|call\|>|<\|return\|>|$)",
+    re.DOTALL,
+)
+
+# Harmony full assistant generation span (includes channel headers and <|end|>/<|call|>/<|return|> stop tokens — for recovery SFT/KD):
+_HARMONY_ASSISTANT_FULL_SPAN_RE = re.compile(
+    r"<\|start\|>assistant(.*?(?:<\|end\|>|<\|call\|>|<\|return\|>))",
     re.DOTALL,
 )
 
@@ -26,11 +32,38 @@ def _special_token_id_set(tokenizer: Any) -> set[int]:
     return ids
 
 
-def _mask_harmony_text(tokenizer: Any, text: str, max_seq_len: int) -> tuple[list[int], list[int]]:
-    """Tokenize Harmony-formatted text and mark only assistant channel payloads as 1."""
-    spans: list[tuple[int, int]] = [
-        (m.start(1), m.end(1)) for m in _HARMONY_ASSISTANT_SPAN_RE.finditer(text) if m.end(1) > m.start(1)
-    ]
+def _mask_harmony_text(
+    tokenizer: Any,
+    text: str,
+    max_seq_len: int,
+    *,
+    include_assistant_control_tokens: bool = False,
+) -> tuple[list[int], list[int]]:
+    """Tokenize Harmony-formatted text and mark assistant spans as 1.
+
+    When `include_assistant_control_tokens=False` (default, HOPE calibration), only assistant
+    payload tokens are marked 1 (special/control tokens excluded).
+    When `include_assistant_control_tokens=True` (Stage 2 recovery KD+CE), assistant channel
+    headers, consecutive `<|start|>assistant` switches, and stop tokens (`<|end|>`, `<|call|>`,
+    `<|return|>`) are all marked 1 so the model learns exact channel transitions and EOS.
+    """
+    if include_assistant_control_tokens:
+        spans: list[tuple[int, int]] = []
+        prev_end = -1
+        for m in _HARMONY_ASSISTANT_FULL_SPAN_RE.finditer(text):
+            # Include `<|start|>assistant` on consecutive assistant channels (e.g. analysis -> final)
+            span_s = m.start(0) if m.start(0) == prev_end else m.start(1)
+            span_e = m.end(1)
+            if span_e > span_s:
+                spans.append((span_s, span_e))
+            prev_end = span_e
+    else:
+        spans = [
+            (m.start(1), m.end(1))
+            for m in _HARMONY_ASSISTANT_SPAN_RE.finditer(text)
+            if m.end(1) > m.start(1)
+        ]
+
     special_ids = _special_token_id_set(tokenizer)
 
     if getattr(tokenizer, "is_fast", False):
@@ -45,12 +78,18 @@ def _mask_harmony_text(tokenizer: Any, text: str, max_seq_len: int) -> tuple[lis
         offsets: list[tuple[int, int]] = list(enc["offset_mapping"])
         mask = [0] * len(input_ids)
         for idx, (tok_id, (s, e)) in enumerate(zip(input_ids, offsets)):
-            if tok_id in special_ids or e <= s:
-                continue
-            for span_s, span_e in spans:
-                if s >= span_s and e <= span_e:
-                    mask[idx] = 1
-                    break
+            if not include_assistant_control_tokens:
+                if e <= s or tok_id in special_ids:
+                    continue
+                for span_s, span_e in spans:
+                    if s >= span_s and e <= span_e:
+                        mask[idx] = 1
+                        break
+            else:
+                for span_s, span_e in spans:
+                    if (span_s <= s < e <= span_e) or (e == s and span_s <= s < span_e):
+                        mask[idx] = 1
+                        break
         return input_ids, mask
 
     # Slow tokenizer fallback: segment text by spans and encode piece by piece
@@ -64,7 +103,10 @@ def _mask_harmony_text(tokenizer: Any, text: str, max_seq_len: int) -> tuple[lis
             mask.extend([0] * len(prefix_ids))
         body_ids = tokenizer.encode(text[span_s:span_e], add_special_tokens=False)
         input_ids.extend(body_ids)
-        mask.extend([0 if tid in special_ids else 1 for tid in body_ids])
+        if include_assistant_control_tokens:
+            mask.extend([1] * len(body_ids))
+        else:
+            mask.extend([0 if tid in special_ids else 1 for tid in body_ids])
         cursor = span_e
     if cursor < len(text):
         tail_ids = tokenizer.encode(text[cursor:], add_special_tokens=False)
@@ -160,12 +202,19 @@ def render_record(
     tokenizer: Any,
     record: CanonicalRecord,
     max_seq_len: int,
+    *,
+    include_assistant_control_tokens: bool = False,
 ) -> tuple[list[int], list[int]]:
     """Render a CanonicalRecord into (input_ids, assistant_mask) capped at max_seq_len."""
     special_ids = _special_token_id_set(tokenizer)
 
     if record.preformatted_harmony and record.text:
-        return _mask_harmony_text(tokenizer, record.text, max_seq_len)
+        return _mask_harmony_text(
+            tokenizer,
+            record.text,
+            max_seq_len,
+            include_assistant_control_tokens=include_assistant_control_tokens,
+        )
 
     if record.format == "raw_text":
         text = record.text or ""
@@ -192,7 +241,12 @@ def render_record(
 
     # Harmony templates emit explicit channel markers; use exact span parser
     if isinstance(full_rendered, str) and "<|start|>assistant" in full_rendered and "<|message|>" in full_rendered:
-        return _mask_harmony_text(tokenizer, full_rendered, max_seq_len)
+        return _mask_harmony_text(
+            tokenizer,
+            full_rendered,
+            max_seq_len,
+            include_assistant_control_tokens=include_assistant_control_tokens,
+        )
 
     # Generic chat template: derive assistant token spans via incremental prefix diffs
     full_ids: list[int] = list(
@@ -222,7 +276,7 @@ def render_record(
         start_idx = len(tokenizer.encode(prefix_text, add_special_tokens=False))
         end_idx = len(tokenizer.encode(upto_text, add_special_tokens=False))
         for pos in range(min(start_idx, len(full_ids)), min(end_idx, len(full_ids))):
-            if full_ids[pos] not in special_ids:
+            if include_assistant_control_tokens or full_ids[pos] not in special_ids:
                 mask[pos] = 1
 
     return full_ids, mask
