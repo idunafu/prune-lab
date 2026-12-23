@@ -528,8 +528,46 @@ HOPE 25% 枝刈り＋FP8 `[64, 64]` の公式 17 指標比較（平均 -6.04 pp�
   * **Tier 2 軽量実生成（FP8 `[64, 64]`）**: `tool_call_light` **`100.00%`**（16/16）、`mgsm_ja` **`90.00%`**（元モデル超え）、`jcommonsenseqa` `96.67%`。
   * **Tier 3 代表 10 タスク（FP8 `[64, 64]`、`reasoning_effort=high`、7h 10m、エラー 0）**:
     * **大幅回復（6 タスク）**: `IFBench` **`0.5901`** (`+2.91 pp`、**公式 0.570 超え**)、`MIFEval JA` **`0.7434`** (`+3.54 pp` vs S1)、`JEMHopQA (f1)` **`0.5236`** (`+4.36 pp` vs Pre)、`JamC-QA (500問)` **`0.4760`** (`+2.40 pp` vs S1)、`WMT20 EN→JA / JA→EN` **`22.36` / `19.41`**（公式 `23.0 / 20.0` 肉薄）。
-    * **長考タスクの後退原因を特定**: `JGPQA` `0.4192` (-2.52 pp)、`Math 500` `0.8440` (-2.40 pp)、`PolyMath JA high` `0.2480` (-3.20 pp)、`HumanEval+ @1` `0.8171` (-1.22 pp) は、`prepare-data` の 4,096 末尾切断（Math 37% / Code 82% / Science 18% が `<|channel|>analysis` 途中で切断・EOS 欠損）により推論時の 32k 空回答率が `+2.4〜+5.6 pp` 増加したことが直接原因。
-    * **v2 対策**: `prepare-data` に `truncation_policy: drop`（超過サンプルは切断せずスキップして EOS 完備サンプルのみ採用）を導入し、G4 96 GB の余裕 VRAM を活かして `max_seq_len = 8192`（`bs=4, grad_accum=4`、想定 VRAM ~66 GiB）・`ce_alpha = 0.15` で再学習する。
+    * **長考タスクの後退原因を特定**: `JGPQA` `0.4192` (-2.52 pp)、`Math 500` `0.8440` (-2.40 pp)、`PolyMath JA high` `0.2480` (-3.20 pp)、`HumanEval+ @1` `0.8171` (-1.22 pp) は、`prepare-data` の 4,096 末尾切断（Math 37% / Code 82% / Science 18% が `<|channel|>analysis` 途中で切断・EOS 欠損）により推論時の 32k 空回答率が `+2.4〜+5.6 pp` 増加したことが直接原因と仮説立て。
+* **Stage 2 v2 実機検証結果（HOPE 25%、20M tok、`max_seq_len=8192`、`truncation_policy=drop`、`include_assistant_control_tokens=true`、`ce_alpha=0.15`、`lr_lora=8e-5`、Colab G4 6h 44m / ピーク VRAM 66.53 GiB）**:
+  * **Tier 1 Held-out（BF16）**: Overall PPL **`5.8167`**（Orig `6.2806` より `-0.4639` 低い）、KL **`0.21081`**（v1 `0.20777` から悪化）、Top-1 `83.75%`。
+  * **Tier 2 軽量実生成（FP8 `[64, 64]`）**: Macro Avg **`87.64%`**（短〜中文では全モデル最高：`mmmlu_ja` `62.50%`、`tool_call_light` `100.00%`、`creative_multilingual_light` `100.00%`）。
+  * **Tier 3 代表 10 タスク（FP8 `[64, 64]`、`reasoning_effort=high`、7h 21m、エラー 0）**: **短文改善・長文崩壊の極端な二極化**が発生し、7精度タスク平均は `58.49%`（Pre-RKD `59.68%` / Stage 1 `60.07%` / Stage 2 v1 `59.79%` を下回った）。
+    * 改善（短〜中文）: `JEMHopQA (f1)` **`0.5756`**（+6.45 pp vs S1、空回答 0%）、`Math 500` `0.8680`（v1 から +2.40 pp 回復）、`HumanEval+ @1` **`0.8354`**（+0.61 pp vs S1）。
+    * 大幅悪化（長文推論）: `PolyMath JA high` **`0.1680`**（-11.20 pp vs S1、空回答率 `43.2% → 56.8%`、非空正答率 `49.3% → 38.9%`）、`JGPQA Diamond` **`0.3737`**（-7.07 pp vs S1、空回答率 `13.1% → 21.7%`、非空正答率 `51.2% → 47.7%`）、`IFBench` `0.5523`（-3.78 pp vs v1）、`MIFEval JA` `0.7212`、`JamC-QA` `0.4560`、`WMT20` `22.06 / 18.90`。
+
+### 7.5 実験総括と今後の MoE 枝刈り・回復学習の知見（`llm-jp-4.1-32b-a3b-thinking` 25% 枝刈り）
+
+#### 5モデル横断ベンチマーク総括（Tier 3 代表 10 タスク / FP8 `[64, 64]`, `reasoning_effort=high`）
+| Task | Metric | Official (BF16) | Pre-RKD (25%) | **Stage 1 RKD (採用)** | Stage 2 v1 | Stage 2 v2 |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| `JEMHopQA` | `f1_score` | 0.6400 | 0.4800 | **0.5111** | 0.5236 | 0.5756 |
+| `JGPQA Diamond` | `extractive_match` | 0.5800 | 0.4293 | **0.4444** | 0.4192 | 0.3737 |
+| `MIFEval JA` | `inst_level_strict_acc` | 0.8000 | 0.7301 | **0.7080** | 0.7434 | 0.7212 |
+| `IFBench` | `inst_level_strict_acc` | 0.5700 | 0.5610 | **0.5640** | 0.5901 | 0.5523 |
+| `Math 500` | `extractive_match` | 0.9300 | 0.8660 | **0.8680** | 0.8440 | 0.8680 |
+| `PolyMath JA high` | `extractive_match` | 0.3300 | 0.2560 | **0.2800** | 0.2480 | 0.1680 |
+| `HumanEval+ @1` | `pass@1` | 0.9000 | 0.8549 *(N=10)* | **0.8293** *(N=1)* | 0.8171 *(N=1)* | 0.8354 *(N=1)* |
+| `JamC-QA (500問)` | `extractive_match` | - | - | **0.4520** | 0.4760 | 0.4560 |
+| `WMT20 EN→JA` | `bleu` | 23.00 | 21.34 | **22.05** | 22.36 | 22.06 |
+| `WMT20 JA→EN` | `bleu` | 20.00 | 18.66 | **18.76** | 19.41 | 18.90 |
+| **7精度タスク平均** | *(JamC-QA/WMT 除く)* | **67.86%** | **59.68%** | **60.07%** | 59.79% | 58.49% |
+| **WMT20 平均** | `bleu` | **21.50** | **20.00** | **20.41** | 20.88 | 20.48 |
+
+#### 今回の実験で得られた 5 つの主要知見（他モデルへ展開する際の指針）
+1. **HOPE 25% 枝刈り＋Stage 1 Router KD（純粋 KL・0.03% パラメータ）が最もコスパ・安定性が高い**
+   * 単一 RTX 5090 で約 60 分（teacher cache 13 分＋Router KD 47 分）で完了し、全 7 言語・全 4 カテゴリで忘却ゼロ、Tier 3 でも 7 精度タスク平均最良（`60.07%`）・長文推論の崩壊ゼロを達成。配布ベースラインとして **Stage 1 RKD マージ済みモデル** を採用。
+2. **無傷な Self-Attention への LoRA 適用は長文（>8k→32k）推論とチャンネル切替を壊す**
+   * HOPE が削ったのは MoE Experts のみで Self-Attention（RoPE 外挿・Harmony 制御）は無傷だった。ここに `≤4096` / `≤8192` の学習長で Attention LoRA（`r=16`）を当てた結果、v2 実機プローブでは **23,703 トークン時点で最終回答を書き切ったのに `<|channel|>final` を出し忘れて `content=""` になる現象（`jgpqa idx=17`）** や、**31k トークンでの反復崩壊（`jgpqa idx=8`）** が発生した。
+   * さらに `truncation_policy: drop`（8,192 超を除外）＋ `include_assistant_control_tokens: true` は「8k 未満の易しい問題だけでチャンネル切替・EOS を学習する生存バイアス」を生み、長文難問での位置外挿劣化を増幅した。
+   * **次モデルへの教訓**: Stage 2 を行う場合は **Self-Attention を完全凍結（`attn_lora_r = 0`）し、欠損した Experts＋Router のみ学習する**こと。
+3. **Post-DPO モデルに対する Pre-DPO SFT データでの CE ロス（`ce_alpha > 0`）は分布を逆行させる**
+   * `llm-jp-4.1-32b-a3b-thinking` は SFT 後に **DPO** でアラインされたモデルである。一方、回復に用いた `llm-jp-4.1-thinking-sft-data` は DPO 前の SFT データであるため、`ce_alpha > 0` を混ぜると教師（Post-DPO）を模倣する代わりに Pre-DPO SFT 分布へ引き戻される（実際、Tier 1 Held-out で v2 は教師 PPL `6.2806` を大きく下回る `5.8167` まで過適合した一方、教師との KL は悪化した）。
+   * **次モデルへの教訓**: 事後学習済み（DPO/RL）モデルの回復蒸留では、オフポリシー SFT ラベルへの CE を切り **純粋 Forward KL（`ce_alpha = 0.0`）** を基本とすること。
+4. **長さグルーピング下のマイクロバッチ平均は短文サンプルを過重み付けする**
+   * マイクロバッチ単位でトークン平均を取って `grad_accum_steps` で割る実装では、ステップ総トークン数が `4k〜56k` と 13 倍以上変動するため、短文 QA（`jaster`/`wiki`）の 1 トークン当たり勾配重みが長文理数 CoT の約 10 倍になる。次回実装時は `grad_accum_steps` 全体の総有効トークン数で正規化する。
+5. **軽量ベンチ（Tier 1 / Tier 2）だけでは長文推論崩壊を見抜けない**
+   * Stage 2 v2 は Tier 1 PPL（`5.8167`）・Tier 2 Macro Avg（`87.64%`、元 BF16 超え）ともに過去最高だったが、Tier 3 の 15k〜32k 長文タスク（`PolyMath JA high`, `JGPQA`）で大きく崩れた。Thinking モデルの最終判定には長文生成を含む Tier 3（特に空回答率と非空正答率の分解）が必須。
 
 #### 回復学習用データ構成（On-distribution・弱点補強＋忘却防止型）
 `llm-jp/llm-jp-4.1-thinking-sft-data` の公式サブセット（全サブセットで `reasoning_low` / `reasoning_medium` / `reasoning_high` 完備）を主軸とし、Harmony 形式・`reasoning_effort` 制御・Tool Calling を 100% 維持しながら落ち幅の大きい領域を重点配分する（Stage 1: **4M トークン / `seq=2048`**、Stage 2: **20M トークン / `seq=4096`**、1 epoch）。
